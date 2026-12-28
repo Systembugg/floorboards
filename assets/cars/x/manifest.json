@@ -1,0 +1,217 @@
+[
+  {
+    "id": "svj",
+    "ext": true,
+    "name": "SVJ Mansory",
+    "kind": "Supercar",
+    "year": 2026,
+    "cast": "No. 92",
+    "wheel": "wheel_svj",
+    "ax": 21.99,
+    "rx": -22.01,
+    "R": 5.52,
+    "Rr": 5.79,
+    "ty": 13.69,
+    "tr": 13.21,
+    "h": 18.03,
+    "len": 39.19,
+    "wid": 17.26,
+    "ws": 1,
+    "tuck": 0,
+    "speed": 1,
+    "accel": 0.86,
+    "grip": 0.74,
+    "mass": 1,
+    "engine": "v12",
+    "soft": 0.7,
+    "paints": [
+      [
+        "#f2b705",
+        0.55,
+        "Primary"
+      ],
+      [
+        "#d8d8d6",
+        0.85,
+        "Silver"
+      ],
+      [
+        "#23252a",
+        0.7,
+        "Nero"
+      ]
+    ]
+  },
+  {
+    "id": "laferrari",
+    "ext": true,
+    "name": "LaFerrari",
+    "kind": "Supercar",
+    "year": 2026,
+    "cast": "No. 92",
+    "wheel": "wheel_laferrari",
+    "ax": 21.98,
+    "rx": -22.02,
+    "R": 5.47,
+    "Rr": 5.76,
+    "ty": 13.89,
+    "tr": 13.71,
+    "h": 18.5,
+    "len": 38.22,
+    "wid": 16.54,
+    "ws": 1,
+    "tuck": 0,
+    "speed": 1,
+    "accel": 0.86,
+    "grip": 0.74,
+    "mass": 1,
+    "engine": "v12",
+    "soft": 0.7,
+    "paints": [
+      [
+        "#c21818",
+        0.55,
+        "Primary"
+      ],
+      [
+        "#d8d8d6",
+        0.85,
+        "Silver"
+      ],
+      [
+        "#23252a",
+        0.7,
+        "Nero"
+      ]
+    ]
+  },
+  {
+    "id": "sf90",
+    "ext": true,
+    "name": "Ferrari SF90",
+    "kind": "Supercar",
+    "year": 2026,
+    "cast": "No. 95",
+    "wheel": "wheel_sf90",
+    "ax": 22.02,
+    "rx": -21.98,
+    "R": 5.57,
+    "Rr": 5.56,
+    "ty": 16.2,
+    "tr": 16.22,
+    "h": 18.95,
+    "len": 38.11,
+    "wid": 17.44,
+    "ws": 1,
+    "tuck": 0,
+    "speed": 1,
+    "accel": 0.86,
+    "grip": 0.74,
+    "mass": 1,
+    "engine": "v12",
+    "soft": 0.7,
+    "paints": [
+      [
+        "#c21818",
+        0.55,
+        "Primary"
+      ],
+      [
+        "#d8d8d6",
+        0.85,
+        "Silver"
+      ],
+      [
+        "#23252a",
+        0.7,
+        "Nero"
+      ]
+    ]
+  },
+  {
+    "id": "m4",
+    "ext": true,
+    "name": "BMW M4",
+    "kind": "Rear-engined coupe",
+    "year": 2026,
+    "cast": "No. 95",
+    "wheel": "wheel_m4",
+    "ax": 22,
+    "rx": -22,
+    "R": 5.12,
+    "Rr": 5.22,
+    "ty": 13.44,
+    "tr": 13.55,
+    "h": 20.71,
+    "len": 37.46,
+    "wid": 15.15,
+    "ws": 1,
+    "tuck": 0,
+    "speed": 0.93,
+    "accel": 0.84,
+    "grip": 0.9,
+    "mass": 0.98,
+    "engine": "i6",
+    "soft": 0.8,
+    "paints": [
+      [
+        "#1e2228",
+        0.55,
+        "Primary"
+      ],
+      [
+        "#d8d8d6",
+        0.85,
+        "Silver"
+      ],
+      [
+        "#23252a",
+        0.7,
+        "Nero"
+      ]
+    ]
+  },
+  {
+    "id": "600lt",
+    "ext": true,
+    "name": "McLaren 600LT",
+    "kind": "Supercar",
+    "year": 2026,
+    "cast": "No. 95",
+    "wheel": "wheel_600lt",
+    "ax": 22.28,
+    "rx": -21.72,
+    "R": 5,
+    "Rr": 5.49,
+    "ty": 15.57,
+    "tr": 15.6,
+    "h": 19.18,
+    "len": 36.78,
+    "wid": 16.23,
+    "ws": 1,
+    "tuck": 0,
+    "speed": 1,
+    "accel": 0.86,
+    "grip": 0.74,
+    "mass": 1,
+    "engine": "v8",
+    "soft": 0.7,
+    "paints": [
+      [
+        "#e05a14",
+        0.55,
+        "Primary"
+      ],
+      [
+        "#d8d8d6",
+        0.85,
+        "Silver"
+      ],
+      [
+        "#23252a",
+        0.7,
+        "Nero"
+      ]
+    ]
+  }
+]

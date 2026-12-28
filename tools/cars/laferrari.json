@@ -1,0 +1,12 @@
+{
+  "id": "laferrari",
+  "front": "+z",
+  "wheelbase": 44,
+  "wheel": "wheel|tire|tyre|rim",
+  "paint": "^Body$",
+  "glass": "break_lights_glasses|head_lights_glasses\\.002|Engine_glass|Glasses",
+  "head": "head_lights_glasses\\.002|Rear_headlights|Front_headlights\\.001",
+  "tail": "tail_lights",
+  "skip": "shadow|plane|ground",
+  "tris": 130000
+}

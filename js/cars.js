@@ -5,6 +5,19 @@ import { unpackBytes } from './engine.js';
 const V3 = THREE.Vector3;
 const lin = (h) => new THREE.Color(h).convertSRGBToLinear().toArray ? new V3(...new THREE.Color(h).toArray()) : null; // three colours from hex are linear already
 
+// Engine sound presets matching js/motor.js (used when manifest.json specifies "engine": "<preset>")
+export const ENGINES = {
+  v8:     { kind: 'v8',     gears: [.30, .52, .76, 1.03],           idle: .15, red: 5600,  shift: .17 },
+  i4:     { kind: 'i4',     gears: [.26, .43, .61, .81, 1.03],      idle: .13, red: 7600,  shift: .11 },
+  i6:     { kind: 'i6',     gears: [.27, .46, .70, 1.03],           idle: .14, red: 6400,  shift: .15 },
+  i6low:  { kind: 'i6low',  awd: true, gears: [.36, .66, 1.03],     idle: .16, red: 4200,  shift: .22 },
+  f6:     { kind: 'f6',     gears: [.28, .44, .61, .80, 1.03],      idle: .13, red: 7400,  shift: .12 },
+  v8big:  { kind: 'v8big',  awd: true, gears: [.34, .62, 1.03],     idle: .16, red: 5200,  shift: .17 },
+  single: { kind: 'single', gears: [.36, .64, 1.03],                idle: .20, red: 5400,  shift: .20 },
+  v12:    { kind: 'v12',    awd: true, gears: [.27, .41, .55, .70, .86, 1.03], idle: .13, red: 8500, shift: .09 },
+  ev:     { kind: 'ev',     ev: true, awd: true, gears: [1.03],     idle: 0,   red: 16000, shift: 0 },
+};
+
 // numbers in millimetres; paints: colour, how metallic the flake is
 export const CARS = [
   { id: 'kestrel', name: 'Kestrel 440', kind: 'Muscle car', year: 1971, cast: 'No. 12', wheel: 'wheel0', ax: 23.2, rx: -20.8, R: 5.55, Rr: 5.95, ty: 13.3, tr: 13.5, h: 20.2, speed: .82, accel: .78, grip: .66, mass: 1.05, engine: { kind: 'v8', gears: [.30, .52, .76, 1.03], idle: .15, red: 5600, shift: .17 }, soft: 1.15, paints: [['#0b4fb8', .85, 'Lagoon blue'], ['#b01a12', .8, 'Signal red'], ['#1c1f24', .7, 'Graphite']] },
@@ -89,13 +102,15 @@ export class CarKit {
   constructor(eng) { this.e = eng; this.tex = {}; this.geo = {}; }
   async load(tick) {
     const base = new URL('../assets/cars/', import.meta.url).href; const j = await (await fetch(base + 'cars.json')).json(), bin = await unpackBytes(await (await fetch(base + 'cars.png')).arrayBuffer()); tick?.(bin.length); await MeshoptDecoder.ready; this.meta = j;
-    const dec = (T, k, n, [o, l], st, nz) => { const out = new Uint8Array(n * st); MeshoptDecoder.decodeVertexBuffer(out, n, st, bin.subarray(o, o + l)); return new THREE.BufferAttribute(new T(out.buffer), k, nz); }, ind = (q) => { const [[o, l], n] = q, out = new Uint8Array(n * 4); MeshoptDecoder.decodeIndexBuffer(out, n, 4, bin.subarray(o, o + l)); return new THREE.BufferAttribute(new Uint32Array(out.buffer), 1); };
-    for (const k in j) { const m = j[k], A = { aPos: dec(Uint16Array, 4, m.vn, m.p, 8, false), aNor: dec(Int16Array, 2, m.vn, m.n, 4, true), aUv: dec(Uint16Array, 2, m.vn, m.u, 4, true), aCol: dec(Uint8Array, 4, m.vn, m.c, 4, true), aMr: dec(Uint8Array, 4, m.vn, m.m, 4, true) }; const I = new Map([m.io, m.ig, m.i1].filter(q => q).map(q => [q, ind(q)])), col = A.aCol.array, add = []; // a few triangles span two materials: give those corners of their own
+    try { const mr = await fetch(base + 'x/manifest.json'); if (mr.ok) { for (const c of await mr.json()) { if (!CARS.some(x => x.id === c.id)) CARS.push({ ...c, ext: true, engine: typeof c.engine === 'string' ? (ENGINES[c.engine] || ENGINES.v8) : c.engine }); } } } catch {}
+    const dec = (bin, T, k, n, [o, l], st, nz) => { const out = new Uint8Array(n * st); MeshoptDecoder.decodeVertexBuffer(out, n, st, bin.subarray(o, o + l)); return new THREE.BufferAttribute(new T(out.buffer), k, nz); }, ind = (bin, q) => { const [[o, l], n] = q, out = new Uint8Array(n * 4); MeshoptDecoder.decodeIndexBuffer(out, n, 4, bin.subarray(o, o + l)); return new THREE.BufferAttribute(new Uint32Array(out.buffer), 1); };
+    const packs = [[j, bin]]; for (const c of CARS.filter(c => c.ext)) { const [x, b] = await Promise.all([fetch(base + `x/${c.id}.json`).then(r => r.json()), fetch(base + `x/${c.id}.bin`).then(r => r.arrayBuffer())]); packs.push([x, new Uint8Array(b)]); }
+    for (const [j, bin] of packs) for (const k in j) { const m = j[k], A = { aPos: dec(bin, Uint16Array, 4, m.vn, m.p, 8, false), aNor: dec(bin, Int16Array, 2, m.vn, m.n, 4, true), aUv: dec(bin, Uint16Array, 2, m.vn, m.u, 4, true), aCol: dec(bin, Uint8Array, 4, m.vn, m.c, 4, true), aMr: dec(bin, Uint8Array, 4, m.vn, m.m, 4, true) }; const I = new Map([m.io, m.ig, m.i1].filter(q => q).map(q => [q, ind(bin, q)])), col = A.aCol.array, add = []; // a few triangles span two materials: give those corners of their own
       for (const b of I.values()) { const a = b.array; for (let i = 0; i < a.length; i += 3) { const id = col[a[i] * 4 + 3]; for (let n = 1; n < 3; n++) if (col[a[i + n] * 4 + 3] !== id) { add.push([a[i + n], id]); a[i + n] = m.vn + add.length - 1; } } }
       if (add.length) for (const n in A) { const o = A[n], s = o.itemSize, z = new o.array.constructor((m.vn + add.length) * s); z.set(o.array); add.forEach(([v, id], i) => { for (let q = 0; q < s; q++) z[(m.vn + i) * s + q] = o.array[v * s + q]; if (n === 'aCol') z[(m.vn + i) * s + 3] = id; }); A[n] = new THREE.BufferAttribute(z, s, o.normalized); }
       const mk = (q) => { if (!q) return null; const g = new THREE.BufferGeometry(); for (const a in A) g.setAttribute(a, A[a]); g.setIndex(I.get(q)); g.boundingSphere = new THREE.Sphere(new V3(0, .1, 0), k.startsWith('wheel') ? .3 : .55); return g; }; this.geo[k] = { o: mk(m.io), g: mk(m.ig), f: mk(m.i1), q: new THREE.Vector4(...m.o, m.s) }; }
     const load = async (f, srgb) => { const b = await createImageBitmap(await (await fetch(base + f)).blob(), { premultiplyAlpha: 'none', colorSpaceConversion: 'none' }); const t = new THREE.Texture(b); t.flipY = false; t.premultiplyAlpha = false; t.colorSpace = srgb ? THREE.SRGBColorSpace : THREE.NoColorSpace; t.anisotropy = 8; t.generateMipmaps = true; t.minFilter = THREE.LinearMipmapLinearFilter; t.needsUpdate = true; this.e.r.initTexture(t); return t; };
-    await Promise.all(CARS.filter(c => c.id !== 'concept').map(c => c.id).flatMap(k => [load(k + '_a.webp', true).then(t => this.tex[k + 'a'] = t), load(k + '_m.webp', false).then(t => this.tex[k + 'm'] = t)]));
+    await Promise.all(CARS.filter(c => c.id !== 'concept' && !c.ext).map(c => c.id).flatMap(k => [load(k + '_a.webp', true).then(t => this.tex[k + 'a'] = t), load(k + '_m.webp', false).then(t => this.tex[k + 'm'] = t)]));
   }
   make(id, paint = 0) { return new Car(this, CARS.find(c => c.id === id), paint); }
 }
@@ -103,7 +118,7 @@ const rough = (c) => c;
 export class Car {
   constructor(kit, spec, paint) {
     this.kit = kit; this.spec = spec; const e = kit.e, k = 1; this.root = new THREE.Group(); this.body = new THREE.Group(); this.root.add(this.body); const y0 = spec.y0 ?? 4.6; this.half = new V3((spec.len ?? 37.5) * .01, (spec.h - y0) * .005, (spec.wid ?? 15.5) * .01); this.occ = new THREE.Object3D(); this.occ.position.set(0, y0 * .01 + this.half.y, 0); this.body.add(this.occ); this.meshes = []; this.pos = new V3(); this.tid = undefined; this._q = new THREE.Quaternion(); this.far = false;
-    const U = this.U = { uPaint: { value: new V3() }, uPaint2: { value: new V3(.03, .03, .032) }, uFlake: { value: .8 }, uBrake: { value: 0 }, uHead: { value: 0 }, uDust: { value: .35 }, uId: { value: 0 }, uLiv: { value: new THREE.Vector2(spec.zo ?? 0, spec.zs ?? 1) }, uSheet: { value: spec.id === 'concept' || spec.tex ? 0 : 1 }, tS: { value: kit.tex[spec.id + 'a'] || null }, tM: { value: kit.tex[spec.id + 'm'] || null }, tN: { value: kit.tex[spec.id + 'n'] || null }, tCar: e.U.tCar, uCubeL: e.U.uCubeL };
+    const U = this.U = { uPaint: { value: new V3() }, uPaint2: { value: new V3(.03, .03, .032) }, uFlake: { value: .8 }, uBrake: { value: 0 }, uHead: { value: 0 }, uDust: { value: .35 }, uId: { value: 0 }, uLiv: { value: new THREE.Vector2(spec.zo ?? 0, spec.zs ?? 1) }, uSheet: { value: spec.id === 'concept' || spec.tex || spec.ext ? 0 : 1 }, tS: { value: kit.tex[spec.id + 'a'] || null }, tM: { value: kit.tex[spec.id + 'm'] || null }, tN: { value: kit.tex[spec.id + 'n'] || null }, tCar: e.U.tCar, uCubeL: e.U.uCubeL };
     this.paint(paint); const mk = (g, q, parent, tuck = 0) => { if (!g) return null; const L = G.COMMON + G.LIGHT, u = { ...e.U, ...U, uQ: { value: q }, uTuck: { value: tuck } }, M = (d, o) => e.mat(CAR_VS, d + L + CAR_FS, u, o); const add = (geo, gl, far) => { if (!geo) return; const D = gl ? '#define GLASS\n' : ''; const m = new THREE.Mesh(geo); m.frustumCulled = false; const k = { m, g0: geo, g1: far || geo, main: M(D, gl ? { transparent: true, depthWrite: false, blending: THREE.CustomBlending, blendSrc: THREE.OneFactor, blendDst: THREE.OneMinusSrcAlphaFactor, blendSrcAlpha: THREE.ZeroFactor, blendDstAlpha: THREE.OneFactor } : {}), mirror: M('#define LITE\n' + D, { side: THREE.BackSide }), depth: e.mat(CAR_VS, G.DEPTH_FS, u, { colorWrite: false, side: THREE.DoubleSide }) }; m.renderOrder = gl ? 2 : 1; m.layers.set(gl ? 2 : 1); this.meshes.push(k); parent.add(m); }; add(g.o, false, g.f); add(g.g, true); };
     const B = kit.geo[spec.id], W = kit.geo[spec.wheel]; mk(B, B.q, this.body, spec.tuck ?? ({ kestrel: 9.2, toge: 9.6, comet: 11, rackham: 8.4, vanta: 10 }[spec.id] || 0)); this.wheels = [];
     const s = .01, base = spec.wheel === 'wheelF' ? 4.97 : spec.wheel === 'wheelC' ? 6.65 : 5.6;

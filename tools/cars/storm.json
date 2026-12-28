@@ -1,0 +1,12 @@
+{
+  "id": "storm",
+  "front": "-z",
+  "wheelbase": 44,
+  "wheel": "wheel_(lf|lr|rf|rr)",
+  "paint": "paint|body",
+  "glass": "Material\\.015",
+  "head": "headlight|lamp",
+  "tail": "taillight|brake",
+  "skip": "shadow|plane|ground",
+  "tris": 70000
+}

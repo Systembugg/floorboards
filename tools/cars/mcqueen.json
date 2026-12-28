@@ -1,0 +1,12 @@
+{
+  "id": "mcqueen",
+  "front": "-z",
+  "wheelbase": 44,
+  "wheel": "Tires",
+  "paint": "paint|body",
+  "glass": "Material\\.022",
+  "head": "headlight|lamp",
+  "tail": "taillight|brake",
+  "skip": "shadow|plane|ground",
+  "tris": 70000
+}

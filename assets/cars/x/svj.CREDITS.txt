@@ -1,0 +1,11 @@
+Model Information:
+* title:	Lamborghini Aventador SVJ Mansory Twin Turbo PBR
+* source:	https://sketchfab.com/3d-models/lamborghini-aventador-svj-mansory-twin-turbo-pbr-7fc25aa2e7a24e28be35829d635e93fa
+* author:	VTX (https://sketchfab.com/VTX_car)
+
+Model License:
+* license type:	CC-BY-NC-SA-4.0 (http://creativecommons.org/licenses/by-nc-sa/4.0/)
+* requirements:	Author must be credited. No commercial use. Modified versions must have the same license.
+
+If you use this 3D model in your project be sure to copy paste this credit wherever you share it:
+This work is based on "Lamborghini Aventador SVJ Mansory Twin Turbo PBR" (https://sketchfab.com/3d-models/lamborghini-aventador-svj-mansory-twin-turbo-pbr-7fc25aa2e7a24e28be35829d635e93fa) by VTX (https://sketchfab.com/VTX_car) licensed under CC-BY-NC-SA-4.0 (http://creativecommons.org/licenses/by-nc-sa/4.0/)

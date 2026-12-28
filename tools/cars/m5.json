@@ -1,0 +1,12 @@
+{
+  "id": "m5",
+  "front": "-z",
+  "wheelbase": 44,
+  "wheel": "Tire",
+  "paint": "paint|body",
+  "glass": "TEX\\.014|TEX\\.016|TEX\\.017",
+  "head": "headlight|lamp",
+  "tail": "taillight|brake",
+  "skip": "shadow|plane|ground",
+  "tris": 70000
+}

@@ -1,7 +1,7 @@
 // The title screen. A plain script, so it is on screen and answers keys while the game itself is still loading.
 window.Title = (() => {
   const $ = (q) => document.querySelector(q), root = $('#title'), items = [...document.querySelectorAll('#tmenu button')], calm = matchMedia('(prefers-reduced-motion:reduce)').matches;
-  const CARS = ['Kestrel 440', 'Toge 16', 'Comet Six', 'Rackham Wayfarer', 'Vanta V12', 'Halcyon', 'Rook 6R', 'Boulder', 'Takin 4x4', 'Teen Pahiya']; // main.js puts the real names in once it knows them
+  const CARS = ['Kestrel 440', 'Toge 16', 'Comet Six', 'Rackham Wayfarer', 'Vanta V12', 'Halcyon', 'Rook 6R', 'Boulder', 'Takin 4x4', 'Teen Pahiya']; // manifest.json & main.js append custom cars
   const T = { at: 0, want: null, live: false, act: null, sound: null }, saved = () => { try { return JSON.parse(localStorage.getItem('floorboards') || '{}'); } catch { return {}; } };
   const shown = () => document.body.dataset.state === 'title' || document.body.dataset.state === 'load';
 
@@ -9,6 +9,7 @@ window.Title = (() => {
   const pic = $('#tpic'), tall = matchMedia('(max-aspect-ratio:9/10)'); let car = Math.min(CARS.length - 1, Math.max(0, saved().car | 0));
   const draw = () => { const f = `assets/title/${tall.matches ? 'p' : 'w'}${car}.webp`; if (pic.getAttribute('src') !== f) pic.src = f; };
   pic.onload = () => root.classList.add('seen'); tall.addEventListener('change', draw); draw(); $('#tcar').textContent = CARS[car];
+  fetch('assets/cars/x/manifest.json').then(r => r.ok ? r.json() : []).then(list => { for (const c of list) CARS.push(c.name || c.id); const sc = saved().car | 0; if (sc >= 0 && sc < CARS.length) { car = sc; draw(); $('#tcar').textContent = CARS[car]; } }).catch(() => {});
   T.car = (i, name) => { car = i; draw(); $('#tcar').textContent = name; };
 
   // choosing

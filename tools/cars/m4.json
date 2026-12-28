@@ -1,0 +1,12 @@
+{
+  "id": "m4",
+  "front": "+z",
+  "wheelbase": 44,
+  "wheel": "(^|[^a-z])(wheel|tire|tyre|rim)",
+  "paint": "BODY_Paint",
+  "glass": "ext_badge\\.001|BMW_M4CoupeRewardRecycled_2021BadgeA_Material|EXT_GLASS_EXTRA|Material\\.039|BMW_M4CoupeRewardRecycled_2021Window_Material|BMW_M4CSLRewardRecycled_2022Window_Material|RED_GLASS\\.001|Material\\.022|EXT_HL_GLASS|EXT_HL_BULB_GLASS|EXT_HL_DRL_GLASS|ext_badge|Details",
+  "head": "LED_Headlight_L|LED_Headlight_R",
+  "tail": "Brake_Caliper|Brake_Disk|Brake_Disk_rear",
+  "skip": "shadow|plane|ground",
+  "tris": 70000
+}

@@ -1,0 +1,12 @@
+{
+  "id": "sf90",
+  "front": "+z",
+  "wheelbase": 44,
+  "wheel": "(^|[^a-z])(wheel|tire|tyre|rim)",
+  "paint": "paint|body",
+  "glass": "Ferrari_SF90SpiderRewardRecycled_2021ManufacturerPlateA_Material|Ferrari_SF90SpiderRewardRecycled_2021Window_Material|RED_GLASS",
+  "head": "headlight|lamp",
+  "tail": "taillight|brake",
+  "skip": "shadow|plane|ground",
+  "tris": 70000
+}

@@ -1,0 +1,11 @@
+Model Information:
+* title:	BMW M4 Redeyes V3
+* source:	https://sketchfab.com/3d-models/bmw-m4-redeyes-v3-709d0f5cf9f3464885e86908e5f9cdc0
+* author:	VTDAT23 (https://sketchfab.com/VTDAT23)
+
+Model License:
+* license type:	CC-BY-4.0 (http://creativecommons.org/licenses/by/4.0/)
+* requirements:	Author must be credited. Commercial use is allowed.
+
+If you use this 3D model in your project be sure to copy paste this credit wherever you share it:
+This work is based on "BMW M4 Redeyes V3" (https://sketchfab.com/3d-models/bmw-m4-redeyes-v3-709d0f5cf9f3464885e86908e5f9cdc0) by VTDAT23 (https://sketchfab.com/VTDAT23) licensed under CC-BY-4.0 (http://creativecommons.org/licenses/by/4.0/)
