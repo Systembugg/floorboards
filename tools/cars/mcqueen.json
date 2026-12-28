@@ -2,13 +2,12 @@
   "id": "mcqueen",
   "front": "+z",
   "wheelbase": 44,
-  "wheel": "mcq_tires",
+  "wheel": "^Wheels$",
   "paint": "none_match",
-  "glass": "none_match",
+  "glass": "Windows|Headlights_and_taillights_glass",
   "head": "none_match",
   "tail": "none_match",
   "skip": "shadow|plane|ground",
   "tex": true,
-  "wheelCapture": true,
   "tris": 70000
 }

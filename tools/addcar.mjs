@@ -36,7 +36,8 @@ doc.getRoot().listScenes()[0].traverse((node) => {
     if (det < 0) for (let i = 0; i < idx.length; i += 3) { const t = idx[i + 1]; idx[i + 1] = idx[i + 2]; idx[i + 2] = t; }
     const lo = [1e9, 1e9, 1e9], hi = [-1e9, -1e9, -1e9]; for (const i of idx) for (let k = 0; k < 3; k++) { lo[k] = Math.min(lo[k], pos[i * 3 + k]); hi[k] = Math.max(hi[k], pos[i * 3 + k]); }
     const glass = R.glass.test(mn) || (mat?.getAlphaMode() === 'BLEND' && f[3] < .9);
-    const id = (cfg.tex && tex && UV && !glass) ? 14 : R.paint.test(mn) ? 0 : R.tail.test(mn) ? 6 : R.head.test(mn) ? 5 : 12;
+    const isWheel = R.wheel.test(names) || R.wheel.test(mn);
+    const id = (cfg.tex && tex && UV && !glass && !isWheel) ? 14 : R.paint.test(mn) ? 0 : R.tail.test(mn) ? 6 : R.head.test(mn) ? 5 : 12;
     const seen = new Map(), same = Array.from({ length: n }, (_, i) => { const uk = cfg.tex ? `,${Math.round(uvs[i * 2] * 64)},${Math.round(uvs[i * 2 + 1] * 64)}` : ''; const key = `${pos[i * 3].toFixed(4)},${pos[i * 3 + 1].toFixed(4)},${pos[i * 3 + 2].toFixed(4)},${col[i * 3] >> 4},${col[i * 3 + 1] >> 4},${col[i * 3 + 2] >> 4}${uk}`; if (!seen.has(key)) seen.set(key, i); return seen.get(key); });
     for (let i = 0; i < idx.length; i++) idx[i] = same[idx[i]];
     parts.push({ pos, col, uvs, hasTex: !!(tex && UV), baseTex, idx, glass, id, met: mat?.getMetallicFactor() ?? 0, ro: mat?.getRoughnessFactor() ?? .5, lo, hi, mn, wheel: R.wheel.test(names) || R.wheel.test(mn) });
@@ -197,7 +198,7 @@ const meta = { [cfg.id]: pack(body, 'sheet'), ['wheel_' + cfg.id]: pack(wheel, '
 const out = new URL('../assets/cars/x/', import.meta.url); fs.mkdirSync(out, { recursive: true });
 if (cfg.tex) {
   const uniq = uniqTex;
-  const tile = uniq.length <= 1 ? 1024 : Math.max(128, Math.floor(1024 / Math.ceil(Math.sqrt(uniq.length))));
+  const tile = uniq.length <= 1 ? 2048 : Math.max(256, Math.floor(2048 / Math.ceil(Math.sqrt(uniq.length))));
   const cols = tCols, rows = tRows;
   const composites = [];
   for (let i = 0; i < uniq.length; i++) {
@@ -205,7 +206,7 @@ if (cfg.tex) {
     composites.push({ input: buf, left: (i % cols) * tile, top: Math.floor(i / cols) * tile });
   }
   const W = cols * tile, H = rows * tile;
-  if (composites.length) await sharp({ create: { width: W, height: H, channels: 4, background: { r: 128, g: 128, b: 128, alpha: 1 } } }).composite(composites).webp({ quality: 88 }).toFile(new URL(cfg.id + '_a.webp', out).pathname.replace(/^\/([A-Za-z]:)/, '$1'));
+  if (composites.length) await sharp({ create: { width: W, height: H, channels: 4, background: { r: 128, g: 128, b: 128, alpha: 1 } } }).composite(composites).webp({ quality: 95 }).toFile(new URL(cfg.id + '_a.webp', out).pathname.replace(/^\/([A-Za-z]:)/, '$1'));
   await sharp({ create: { width: 64, height: 64, channels: 4, background: { r: 0, g: 0, b: 0, alpha: 1 } } }).webp({ quality: 80 }).toFile(new URL(cfg.id + '_m.webp', out).pathname.replace(/^\/([A-Za-z]:)/, '$1'));
   console.log(`tex atlas: ${uniq.length} texture(s) -> ${cfg.id}_a.webp (${W}x${H})`);
 }

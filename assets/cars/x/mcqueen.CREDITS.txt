@@ -1,11 +1,11 @@
 Model Information:
-* title:	Lightning McQueen 3d model
-* source:	https://sketchfab.com/3d-models/lightning-mcqueen-3d-model-1f857d2ab3244eeaa319ca6b3ddde7b0
-* author:	Tri.Core.Teamworks (https://sketchfab.com/Tri.Core.Teamworks)
+* title:	Lightning McQueen (Forza Horizon Version)
+* source:	https://sketchfab.com/3d-models/lightning-mcqueen-forza-horizon-version-f30b5c32066643ac95e68b3a8afc69db
+* author:	ChoochooLi (https://sketchfab.com/ChoochooLi)
 
 Model License:
 * license type:	CC-BY-4.0 (http://creativecommons.org/licenses/by/4.0/)
 * requirements:	Author must be credited. Commercial use is allowed.
 
 If you use this 3D model in your project be sure to copy paste this credit wherever you share it:
-This work is based on "Lightning McQueen 3d model" (https://sketchfab.com/3d-models/lightning-mcqueen-3d-model-1f857d2ab3244eeaa319ca6b3ddde7b0) by Tri.Core.Teamworks (https://sketchfab.com/Tri.Core.Teamworks) licensed under CC-BY-4.0 (http://creativecommons.org/licenses/by/4.0/)
+This work is based on "Lightning McQueen (Forza Horizon Version)" (https://sketchfab.com/3d-models/lightning-mcqueen-forza-horizon-version-f30b5c32066643ac95e68b3a8afc69db) by ChoochooLi (https://sketchfab.com/ChoochooLi) licensed under CC-BY-4.0 (http://creativecommons.org/licenses/by/4.0/)
