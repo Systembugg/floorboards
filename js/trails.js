@@ -1,0 +1,43 @@
+// What the tyres leave behind: dark streaks on wood and tile, brushed pile on rugs, and dust that lights up in the sun.
+import * as THREE from 'three';
+import * as G from './glsl.js';
+
+const MARK_VS = /* glsl */`in vec4 iA,iB;in vec4 iC;in vec2 position;uniform mat4 projectionMatrix,viewMatrix;uniform float uNow;out float vA,vX;out float vK;
+void main(){vec3 d=normalize(iB.xyz-iA.xyz+vec3(1e-5,0.,0.));vec3 s=normalize(cross(d,vec3(0.,1.,0.)))*iC.x;vec3 p=mix(iA.xyz,iB.xyz,position.y)+s*position.x;float age=uNow-iC.y;vA=mix(iA.w,iB.w,position.y)*(1.-smoothstep(iC.w*.55,iC.w,age));vX=position.x;vK=iC.z;vec4 v=viewMatrix*vec4(p,1.);gl_Position=projectionMatrix*v;gl_Position.z-=.00003*gl_Position.w;if(vA<=.002)gl_Position=vec4(2.,2.,2.,1.);}`;
+const MARK_FS = /* glsl */`precision highp float;in float vA,vX;in float vK;layout(location=0) out vec4 o;void main(){float e=1.-smoothstep(.55,1.,abs(vX));float a=vA*e;o=vec4(vec3(1.-a*(vK>.5?.45:1.)),1.);}`;
+const DUST_VS = G.COMMON + G.LIGHT.replace(/bool lmNear.*\n/, '') + /* glsl */`
+in vec4 iP,iS;in vec2 position;uniform mat4 projectionMatrix,viewMatrix;uniform vec3 uSun,uSunE;out vec2 vU;out float vA,vK;out vec3 vC,vP;
+void main(){vU=position;vA=iS.y;vK=iS.z;vec4 v=viewMatrix*vec4(iP.xyz,1.);v.xy+=position*iS.x;gl_Position=projectionMatrix*v;vP=iP.xyz;vC=shE(shc(iP.xyz),vec3(0.,1.,0.))*.9;}`;
+const DUST_FS = G.COMMON + G.LIGHT + /* glsl */`in vec2 vU;in float vA,vK;in vec3 vC,vP;uniform vec3 uSunE;layout(location=0) out vec4 o;void main(){float r=dot(vU,vU);if(r>1.)discard;float a=vA*(vK>.5?smoothstep(1.,.3,r):(1.-r)*(1.-r));vec3 c=(vK>1.5?vec3(.17,.25,.05):vK>.5?vec3(.80,.86,.92):vec3(.62,.54,.44))*(vC+uSunE*statSh(vP,vec3(0.,1.,0.))*.16)*uExp;o=vec4(pack(c)*a,a);}`; // the sun test sits here: Windows does not allow it in the vertex stage
+
+export class Trails {
+  constructor(eng) {
+    const e = this.e = eng, N = this.N = 420, M = this.M = 90; this.i = 0; this.last = new Map(); this.now = 0; this.damp = new Map();
+    const g = this.g = new THREE.InstancedBufferGeometry(); g.setAttribute('position', new THREE.BufferAttribute(new Float32Array([-1, 0, 1, 0, 1, 1, -1, 1]), 2)); g.setIndex([0, 1, 2, 0, 2, 3]); for (const k of ['iA', 'iB', 'iC']) { const a = new THREE.InstancedBufferAttribute(new Float32Array(N * 4), 4); a.setUsage(THREE.DynamicDrawUsage); g.setAttribute(k, a); } g.instanceCount = N; g.boundingSphere = new THREE.Sphere(new THREE.Vector3(), 1e6);
+    this.uNow = { value: 0 }; const mk = (geo, mat, order) => { const m = new THREE.Mesh(geo, mat); m.frustumCulled = false; m.renderOrder = order; m.layers.set(2); e.sDyn.add(m); return m; };
+    this.marks = mk(g, e.mat(MARK_VS, MARK_FS, { uNow: this.uNow }, { transparent: true, depthWrite: false, side: THREE.DoubleSide, blending: THREE.CustomBlending, blendSrc: THREE.ZeroFactor, blendDst: THREE.SrcColorFactor, blendSrcAlpha: THREE.ZeroFactor, blendDstAlpha: THREE.OneFactor }), -2);
+    const d = this.dg = new THREE.InstancedBufferGeometry(); d.setAttribute('position', new THREE.BufferAttribute(new Float32Array([-1, -1, 1, -1, 1, 1, -1, 1]), 2)); d.setIndex([0, 1, 2, 0, 2, 3]); for (const k of ['iP', 'iS']) { const a = new THREE.InstancedBufferAttribute(new Float32Array(M * 4), 4); a.setUsage(THREE.DynamicDrawUsage); d.setAttribute(k, a); } d.instanceCount = 0; d.boundingSphere = g.boundingSphere;
+    this.dust = mk(d, e.mat(DUST_VS, DUST_FS, { ...e.U }, { transparent: true, depthWrite: false, blending: THREE.CustomBlending, blendSrc: THREE.OneFactor, blendDst: THREE.OneMinusSrcAlphaFactor, blendSrcAlpha: THREE.ZeroFactor, blendDstAlpha: THREE.OneFactor }), 3); this.puffs = []; e.dyn.push(this);
+  }
+  mode(k) { this.marks.visible = this.dust.visible = k === 'main'; }
+  warm(p) { this.g.attributes.iA.setXYZW(0, p.x, .01, p.z, .01); this.g.attributes.iB.setXYZW(0, p.x + .1, .01, p.z, .01); this.g.attributes.iC.setXYZW(0, .02, 0, 0, 9); this.dg.attributes.iP.setXYZW(0, p.x, .1, p.z, 0); this.dg.attributes.iS.setXYZW(0, .01, .001, 0, 0); this.dg.instanceCount = 1; } // one of each, so the card has met them before the first slide
+  clear() { this.last.clear(); this.damp.clear(); this.puffs.length = 0; const A = this.g.attributes; A.iA.array.fill(0); A.iB.array.fill(0); A.iC.array.fill(0); for (const k of ['iA', 'iB', 'iC']) A[k].needsUpdate = true; this.dg.instanceCount = 0; }
+  // called after each drawn step for every car on the floor
+  // dust from under the wheels when a car comes down hard
+  land(v, hard) { const n = Math.min(10, 3 + (hard | 0)); for (let i = 0; i < n && this.puffs.length < this.M; i++) { const a = i / n * 6.283, c = Math.cos(a), s = Math.sin(a); this.puffs.push({ p: [v.p[0] + c * .22, v.p[1] + .04, v.p[2] + s * .22], v: [v.v[0] * .30 + c * (.9 + hard * .06), .22 + Math.random() * .4, v.v[2] * .30 + s * (.9 + hard * .06)], t: 0, l: .55 + Math.random() * .4, s: .06 + Math.random() * .04, a: Math.min(.5, .22 + hard * .02) }); } }
+  // droplets or cut grass: small bits that fly up from a wheel and fall back
+  bits(v, p, kind, n, up) { for (let i = 0; i < n && this.puffs.length < this.M; i++) { const s = Math.random() - .5, r = v.fw; this.puffs.push({ k: kind, p: [p[0] + s * .04, p[1] + .03, p[2] + s * .04], v: [v.v[0] * (.45 + .4 * Math.random()) - r[2] * s * up * 1.6, up * (.5 + .7 * Math.random()), v.v[2] * (.45 + .4 * Math.random()) + r[0] * s * up * 1.6], t: 0, l: .8, s: kind === 1 ? .008 + .010 * Math.random() : .009 + .006 * Math.random(), a: kind === 1 ? .55 : .9 }); } }
+  car(v, dt) {
+    v.wh.forEach((h, i) => {
+      const k = `${v.spec.id}${i}`, rug = h.kind === 'rug', old = this.last.get(k); if (h.hit && h.kind === 'grass') { this.last.delete(k); const s = Math.abs(v.speed); if (s > 2 && Math.random() < dt * (2 + 9 * Math.min(2, h.slip + v.spin * 3))) this.bits(v, [v.p[0] + v.fw[0] * h.x - v.fw[2] * h.z, v.p[1] - h.y, v.p[2] + v.fw[2] * h.x + v.fw[0] * h.z], 2, 1, 1.2 + s * .12); return; } if (!h.hit || h.kind === 'track' || !h.kind) { this.last.delete(k); return; }
+      const rear = !h.front, s = Math.max(0, h.slip - .9 - .07 * Math.abs(v.speed)) * .16 + (rear ? v.spin * .55 : 0) + (rear && v.in.hand && Math.abs(v.speed) > 1.5 ? .35 : 0) + (v.in.brake > .8 && Math.abs(v.speed) > 5 ? .12 : 0), px = v.p[0] + v.fw[0] * h.x - v.fw[2] * h.z, pz = v.p[2] + v.fw[2] * h.x + v.fw[0] * h.z; let wt = 0; if (v.W.pud.length && v.p[1] - h.y < .2) { const w = v.W.wet(px, pz) > .12, sp = Math.abs(v.speed); wt = w ? 0 : Math.max(0, (this.damp.get(k) || 0) - dt * sp * .035); this.damp.set(k, w ? 1 : wt); if (w && sp > 1.2) { const q = Math.min(3, sp * .35); if (Math.random() < dt * 34 * q) this.bits(v, [px, v.p[1] - h.y, pz], 1, 1 + (sp > 6 ? 1 : 0), .7 + sp * .20); v.splash = Math.max(v.splash || 0, sp); } }
+      const a = Math.max(rug ? Math.min(.5, .16 + s) * (Math.abs(v.speed) > .6 ? 1 : 0) : Math.min(.5, s), wt > .05 ? .30 * wt : 0); const p = [v.p[0] + v.fw[0] * h.x - v.fw[2] * h.z, v.p[1] - h.y + .006, v.p[2] + v.fw[2] * h.x + v.fw[0] * h.z];
+      if (a < .05) { this.last.delete(k); return; } if (!old) { this.last.set(k, { p, a: 0, rug }); return; } const d = Math.hypot(p[0] - old.p[0], p[2] - old.p[2]); if (d > 1.2 || old.rug !== rug) { this.last.set(k, { p, a: 0, rug }); return; } if (d < .09) return;
+      const A = this.g.attributes, n = this.i = (this.i + 1) % this.N; A.iA.setXYZW(n, ...old.p, old.a); A.iB.setXYZW(n, ...p, a); A.iC.setXYZW(n, rug ? .030 : .024, this.now, rug ? 1 : 0, rug ? 3.5 : 14); for (const q of ['iA', 'iB', 'iC']) { A[q].needsUpdate = true; } this.last.set(k, { p, a, rug });
+      if (!rug && rear && !this.damp.get(k) && s > .22 && this.puffs.length < this.M && Math.random() < dt * 75 * Math.min(1, s)) this.puffs.push({ p: [p[0], p[1] + .03, p[2]], v: [v.v[0] * .22 + (Math.random() - .5) * .8, .25 + Math.random() * .5, v.v[2] * .22 + (Math.random() - .5) * .8], t: 0, l: .5 + Math.random() * .5, s: .05 + Math.random() * .04, a: .26 + .34 * Math.min(1, s) });
+    });
+  }
+  update(dt) {
+    this.now += dt; this.uNow.value = this.now; const A = this.dg.attributes; let n = 0; this.puffs = this.puffs.filter(q => { q.t += dt; if (q.t >= q.l) return false; const k = q.t / q.l, dr = Math.exp(-dt * (q.k ? .8 : 3.2)); if (q.k) { q.v[1] -= 17 * dt; if (q.p[1] < .012 && q.t > .05) return false; } for (let i = 0; i < 3; i++) { q.v[i] *= dr; q.p[i] += q.v[i] * dt; } A.iP.setXYZW(n, ...q.p, 0); q.k ? A.iS.setXYZW(n, q.s, q.a * Math.min(1, (1 - k) * 4), q.k, 0) : A.iS.setXYZW(n, q.s + k * .30, q.a * Math.min(1, k * 8) * (1 - k) * (1 - k), 0, 0); n++; return true; }); this.dg.instanceCount = n; if (n) A.iP.needsUpdate = A.iS.needsUpdate = true;
+  }
+}

@@ -1,0 +1,65 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Floorboards (Copy)</title>
+<meta name="claude:search" content="Floorboards is a 3D driving game set in a photorealistic, real-scale house. It opens on a title screen with the last car you drove and a menu. Pick one of ten toy vehicles in the garage, drive through every room, up ramps to the desk and kitchen counter, or ride a lift to the Track Room and race down 141 metres of loops, jumps and corkscrews. Runs in the browser with WebGL.">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<link rel="preload" href="assets/archivo.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="stylesheet" href="style.css">
+<script type="importmap">{"imports":{"three":"./vendor/three.module.js"}}</script>
+</head>
+<body data-state="load">
+<canvas id="view" tabindex="0" aria-label="The game"></canvas>
+
+<section id="title" aria-label="Main menu">
+  <img id="tpic" alt="" draggable="false"><canvas id="tdust" aria-hidden="true"></canvas><div class="shade"></div>
+  <h1 aria-label="Floorboards"><span aria-hidden="true">Floor</span><span aria-hidden="true">boards</span></h1>
+  <nav id="tmenu" aria-label="Play">
+    <button data-go="home" data-name="The house"><b>Drive the house</b></button>
+    <button data-go="lap" data-name="The race"><b>Race the rooms</b><small id="tlap" hidden></small></button>
+    <button data-go="loft" data-name="The Track Room"><b>Track Room</b><small>5 tracks</small></button>
+    <button data-go="garden" data-name="The garden"><b>Front garden</b></button>
+    <button data-go="garage" data-name="The garage"><b>Garage</b><small id="tcar"></small></button>
+    <button data-go="options" data-name="Options"><b>Options</b></button>
+  </nav>
+  <div class="tools"><button id="tsound" aria-pressed="true">Sound on</button><button id="tfull" hidden>Full screen</button></div>
+  <div id="loading" role="status"><p><span id="loadmsg">Opening the garage</span><b id="tpct">0%</b></p><div class="strip"><i id="bar"></i></div></div>
+  <p id="thint">Up and Down to choose, Enter to start</p>
+</section>
+<script src="js/title.js"></script>
+
+<section id="pick" aria-label="The garage">
+  <button id="back"><svg viewBox="0 0 24 24"><path d="M15 4 7 12l8 8"/></svg>Main menu</button>
+  <div class="who"><p id="cast"></p><h2 id="cname"></h2><dl id="stats"></dl><div id="paints" role="radiogroup" aria-label="Paint"></div></div>
+  <div class="where"><h3>Where to?</h3><div id="events" role="radiogroup" aria-label="Where to drive"></div><div id="vs" role="radiogroup" aria-label="Against"><button role="radio" data-v="2" aria-checked="false" hidden>Friends</button><button role="radio" data-v="1" aria-checked="true">Rivals</button><button role="radio" data-v="0" aria-checked="false">The clock</button></div><label id="pals" hidden><span id="palsn"></span><input type="text" id="nick" maxlength="14" placeholder="Your name" autocomplete="off" spellcheck="false" aria-label="The name your friends see"></label><button id="start" class="main">Drive</button></div>
+  <div class="strip2"><button id="prev" class="arrow" aria-label="Previous vehicle"><svg viewBox="0 0 24 24"><path d="M15 4 7 12l8 8"/></svg></button><div id="cars" role="radiogroup" aria-label="Vehicles"></div><button id="next" class="arrow" aria-label="Next vehicle"><svg viewBox="0 0 24 24"><path d="m9 4 8 8-8 8"/></svg></button></div>
+</section>
+
+<section id="hud" aria-label="Driving">
+  <canvas id="map" width="296" height="210"></canvas>
+  <div id="lap"><p id="pos"></p><p id="time"></p><p id="best"></p></div>
+  <div id="speed"><b id="kmh">0</b><span>km/h</span><div class="revs"><em id="gear">1</em><div><i id="rev"></i></div></div><div class="boost"><i id="nitro"></i></div></div>
+  <div id="tags" aria-hidden="true"></div>
+  <div id="lift" aria-label="Lift"></div>
+  <div id="wait"><b id="waitn"></b><span id="waitl"></span><button id="early" class="main" hidden>Start now</button></div>
+  <p id="found"></p><p id="tape"></p><p id="call"></p><p id="keys"></p>
+  <div id="touch"><div id="stick"><i id="nub"></i></div><div class="pads"><button data-hold="sl">Slide</button><button data-hold="bo">Boost</button><button data-hold="br">Brake</button></div></div>
+</section>
+
+<div class="corner"><button id="bcam" title="Camera (C)">Camera</button><button id="bpause" title="Menu (Esc)">Menu</button></div>
+
+<dialog id="menu"><h2 id="mtitle">Paused</h2><div id="result"></div>
+  <div class="rows"><button id="mjoin" class="main join" hidden>Join your friend's race</button><button id="resume" class="main">Keep driving</button><button id="again">Restart</button><button id="top" hidden>Back to the lift</button><button id="photo">Take a photo</button><button id="full" hidden>Full screen</button><button id="garage">Back to the garage</button><button id="home">Main menu</button></div>
+  <div class="opts"><label>Aim for <select id="aim"><option value="sharp">Sharpness</option><option value="fast">Frame rate</option></select></label><label>Detail <select id="quality"><option value="high">High</option><option value="medium">Medium</option><option value="low">Low</option></select></label><label><input type="checkbox" id="film"> Film blur</label><label><input type="checkbox" id="snd"> Sound</label><label><input type="checkbox" id="rate"> Show frame rate</label><claude-share></claude-share></div>
+  <details><summary>Controls</summary><p>Arrow keys or WASD to drive and brake. The gears change by themselves. Tap Space, the handbrake, to swing the tail round, and Shift to boost. Hold B to look back. C changes the camera, R puts the car back on its wheels, P takes a photo, M mutes, F shows the frame rate, Esc opens this menu. A gamepad works too.</p><p>On the toy tracks the car follows the ribbon by itself: Left and Right move you across the lanes. Stop inside a lift, in the hall or in the Track Room, and press 0, 1, 2 or 3 for a level, or H for the hall.</p><p>To race friends, share this page with them. Once they have it open too, pick a race and choose Friends: they get a few seconds to join you on the grid.</p></details>
+  <details><summary>Credits</summary><p id="credits"></p></details>
+</dialog>
+<div id="invite" role="status"><span id="invt"></span><button class="main join">Join</button></div>
+<div id="veil" class="dark"><p id="veilmsg"></p><div class="strip"><i id="veilbar"></i></div></div>
+<p id="note" role="status"></p>
+<p id="fps" hidden></p>
+<div id="shoot"><p>Drag to look round, scroll to zoom</p><button id="snap" class="main">Save picture</button><button id="unphoto">Back</button></div>
+<script type="module" src="js/main.js"></script>
+</body>
+</html>
