@@ -37,17 +37,34 @@ export class Motor {
   constructor(ctx, out) { this.c = ctx; this.out = out; this.cache = new Map(); this.on = 0; this.v = null; this.rv = []; this.was = 0; }
   buf(kind, rpm, load) { const k = `${kind}${Math.round(rpm)}${load ? 'a' : 'b'}`; let b = this.cache.get(k); if (!b) { const d = loop(kind, rpm, load, this.c.sampleRate); b = this.c.createBuffer(1, d.length, this.c.sampleRate); b.copyToChannel(d, 0); this.cache.set(k, b); } return b; }
   src(b, to) { const s = this.c.createBufferSource(), g = this.c.createGain(); s.buffer = b; s.loop = true; g.gain.value = 0; s.connect(g); g.connect(to); s.start(0, Math.random() * b.duration); return { s, g }; }
+  async loadSample(carId) {
+    if (this.samples?.has(carId)) return this.samples.get(carId);
+    this.samples ||= new Map();
+    for (const ext of ['mp3', 'wav', 'ogg']) {
+      try {
+        const r = await fetch(`assets/audio/${carId}.${ext}`);
+        if (!r.ok) continue;
+        const b = await this.c.decodeAudioData(await r.arrayBuffer());
+        this.samples.set(carId, b); return b;
+      } catch {}
+    }
+    this.samples.set(carId, null); return null;
+  }
   // builds the loops one at a time between frames, so nothing stutters
   async use(spec, rivals = []) {
-    this.stop(); const id = this.id = Symbol(), E = spec.engine, c = this.c, f = c.createBiquadFilter(), g = c.createGain(); f.type = 'lowpass'; f.frequency.value = 2000; f.Q.value = .4; g.gain.value = 0; f.connect(g); g.connect(this.out); const V = { E, f, g, b: [], kind: E.kind }; const rest = () => new Promise(r => setTimeout(r, 4));
-    for (const k of [2, 1, 3, 0, 4, 5]) for (const l of [1, 0]) { await rest(); if (this.id !== id) return; const rpm = BANDS[k] * E.red, s = this.src(this.buf(E.kind, rpm, l), f); s.rpm = rpm; (V.b[k] ||= [])[l] = s; this.v = V; }
+    this.stop(); const id = this.id = Symbol(), E = spec.engine, c = this.c, f = c.createBiquadFilter(), g = c.createGain(); f.type = 'lowpass'; f.frequency.value = 2000; f.Q.value = .4; g.gain.value = 0; f.connect(g); g.connect(this.out); const V = { E, f, g, b: [], kind: E.kind, raw: null }; const rest = () => new Promise(r => setTimeout(r, 4));
+    const smp = spec.ext ? await this.loadSample(spec.id) : null;
+    if (this.id !== id) return;
+    if (smp) { const s = this.src(smp, f); s.g.gain.value = 1; V.raw = s; this.v = V; }
+    else { for (const k of [2, 1, 3, 0, 4, 5]) for (const l of [1, 0]) { await rest(); if (this.id !== id) return; const rpm = BANDS[k] * E.red, s = this.src(this.buf(E.kind, rpm, l), f); s.rpm = rpm; (V.b[k] ||= [])[l] = s; this.v = V; } }
     for (const r of rivals) { await rest(); if (this.id !== id) return; const e = r.spec.engine, p = c.createStereoPanner(), q = c.createBiquadFilter(); q.type = 'lowpass'; q.frequency.value = 1500; q.connect(p); p.connect(this.out); const s = this.src(this.buf(e.kind, .58 * e.red, 1), q); this.rv.push({ r, e, p, q, s, rpm: .58 * e.red }); }
   }
-  stop() { this.id = null; const t = this.c.currentTime + .15; for (const x of [...(this.v?.b.flat() || []), ...this.rv.map(q => q.s)]) { x.g.gain.setTargetAtTime(0, this.c.currentTime, .03); x.s.stop(t + .1); } this.v = null; this.rv = []; }
+  stop() { this.id = null; const t = this.c.currentTime + .15; for (const x of [...(this.v?.b.flat() || []), ...(this.v?.raw ? [this.v.raw] : []), ...this.rv.map(q => q.s)]) { x.g.gain.setTargetAtTime(0, this.c.currentTime, .03); x.s.stop(t + .1); } this.v = null; this.rv = []; }
   hush() { const t = this.c.currentTime; this.v?.g.gain.setTargetAtTime(0, t, .06); for (const q of this.rv) q.s.g.gain.setTargetAtTime(0, t, .06); }
   run(car, dt, near = 1) {
     const V = this.v, t = this.c.currentTime; if (!V) return; const E = V.E, T = TYPES[V.kind], rev = Math.max(.05, car.rev), rpm = rev * E.red; this.on += ((car.load || 0) - this.on) * Math.min(1, dt * 14); const on = this.on;
-    let i = 0; while (i < BANDS.length - 2 && rev > BANDS[i + 1]) i++; const w = Math.min(1, Math.max(0, (rev - BANDS[i]) / (BANDS[i + 1] - BANDS[i]))); V.b.forEach((p, k) => { const a = k === i ? Math.cos(w * 1.5708) : k === i + 1 ? Math.sin(w * 1.5708) : 0; for (const l of [0, 1]) { const s = p[l]; if (!s) continue; s.g.gain.setTargetAtTime(a * (l ? Math.sqrt(on) : Math.sqrt(1 - on)), t, .018); if (a > 0) s.s.playbackRate.setTargetAtTime(Math.min(3, Math.max(.2, rpm / s.rpm)), t, .014); } });
+    if (V.raw) { V.raw.s.playbackRate.setTargetAtTime(Math.min(2.4, Math.max(.42, .48 + rev * 1.45)), t, .016); V.raw.g.gain.setTargetAtTime(1, t, .02); }
+    else { let i = 0; while (i < BANDS.length - 2 && rev > BANDS[i + 1]) i++; const w = Math.min(1, Math.max(0, (rev - BANDS[i]) / (BANDS[i + 1] - BANDS[i]))); V.b.forEach((p, k) => { const a = k === i ? Math.cos(w * 1.5708) : k === i + 1 ? Math.sin(w * 1.5708) : 0; for (const l of [0, 1]) { const s = p[l]; if (!s) continue; s.g.gain.setTargetAtTime(a * (l ? Math.sqrt(on) : Math.sqrt(1 - on)), t, .018); if (a > 0) s.s.playbackRate.setTargetAtTime(Math.min(3, Math.max(.2, rpm / s.rpm)), t, .014); } }); }
     V.f.frequency.setTargetAtTime((V.kind === 'ev' ? 2200 : 900) + 6200 * on * rev + 1800 * rev + (car.boosting ? 1500 : 0), t, .04); V.g.gain.setTargetAtTime(T.gain * near * (.085 + .150 * rev + .165 * on * (.4 + .6 * rev)) * (car.boosting ? 1.2 : 1), t, .03);
     if (T.pops && this.was > .7 && on < .45 && rev > .55 && t > (this.pt || 0)) { this.pt = t + .8; const n = Math.round(T.pops * (1 + Math.random() * 4)); let a = t + .05; for (let k = 0; k < n; k++) { a += .035 + Math.random() * .11; this.pop?.(a, .05 + Math.random() * .07); } } this.was = Math.max(this.was * (1 - dt * 3), on);
   }

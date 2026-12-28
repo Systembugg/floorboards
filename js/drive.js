@@ -165,14 +165,27 @@ export class Route { // closed racing line in game units
 }
 
 export class Rival {
-  constructor(car, route, skill = 1, lane = 0) { this.c = car; this.r = route; this.lane = lane; this.off = lane; this.skill = skill; this.v = route.speeds(car.mu * G * .78, 3.4, 11.5, car.vmax * .99); this.i = null; this.bad = 0; this.back = 0; this.go = true; }
+  constructor(car, route, skill = 1, lane = 0) { this.c = car; this.r = route; this.lane = lane; this.off = lane; this.skill = this.base = skill; this.v = route.speeds(car.mu * G * .78, 3.4, 11.5, car.vmax * .99); this.i = null; this.bad = 0; this.back = 0; this.go = true; this.roam = false; this.rt = 1 + Math.random() * 3; this.bt = 0; this.ht = 0; this.pt = 0; }
   think(dt, all) {
     const c = this.c, I = c.in, R = this.r, n = R.n; const [i, d] = R.near(c.p[0], c.p[2], this.i); if (d > 9) { this.i = null; } else this.i = i; if (!this.go) { I.throttle = 0; I.brake = Math.abs(c.speed) > .4 ? 1 : 0; I.steer = 0; I.hand = 0; return; }
+    if (this.roam) {
+      this.rt -= dt; this.bt = Math.max(0, this.bt - dt); this.ht = Math.max(0, this.ht - dt); this.pt = Math.max(0, this.pt - dt);
+      if (this.rt <= 0) {
+        this.rt = 1.4 + Math.random() * 3.2;
+        this.lane = Math.random() * 2 - 1;
+        this.skill = this.base * (0.55 + Math.random() * 0.75);
+        const roll = Math.random();
+        if (roll < 0.22) this.bt = 0.8 + Math.random() * 1.2;      // boost burst
+        else if (roll < 0.36) this.ht = 0.3 + Math.random() * 0.4; // handbrake drift
+        else if (roll < 0.44) this.pt = 0.6 + Math.random() * 1.0; // brief pause
+      }
+      if (this.pt > 0) { I.throttle = 0; I.brake = Math.abs(c.speed) > .3 ? .6 : 0; I.steer = 0; I.hand = 0; I.boost = 0; return; }
+    }
     const sp = Math.max(0, c.speed), ds = R.len / n, la = 1.0 + sp * .16, j = (i + Math.round(la / ds)) % n; let want = this.lane; // look for someone to go round
     for (const o of all) { if (o === c) continue; const e = [o.p[0] - c.p[0], o.p[2] - c.p[2]], f = e[0] * c.fw[0] + e[1] * c.fw[2], s = -e[0] * c.fw[2] + e[1] * c.fw[0]; if (f > -.4 && f < 2.6 && Math.abs(s) < .62) want = this.off + (s > 0 ? -1 : 1) * .55; } const tight = Math.min(1, .35 + 2.2 / (1 + 60 * Math.abs(R.k[j]))); this.off = lerp(this.off, clamp(want, -1, 1) * tight, dt * 2.2);
     const t = R.t[j], g = [R.p[j][0] - t[1] * this.off, R.p[j][1] + t[0] * this.off], e = [g[0] - c.p[0], g[1] - c.p[2]], f = e[0] * c.fw[0] + e[1] * c.fw[2], s = -e[0] * c.fw[2] + e[1] * c.fw[0], a = Math.atan2(s, f), L = Math.hypot(...e), del = Math.atan(2 * c.L * Math.sin(a) / L), lim = c.lock(sp);
     let v = this.v[i] * this.skill; for (let k = 4; k < 50; k += 4) v = Math.min(v, Math.sqrt(this.v[(i + k) % n] ** 2 * this.skill ** 2 + 2 * 11 * k * ds)); if (Math.abs(a) > .9) v = Math.min(v, 3.5);
-    I.steer = clamp(del / lim, -1, 1); I.hand = 0; if (this.back > 0) { this.back -= dt; I.throttle = 0; I.brake = 1; I.steer = -I.steer; return; } I.throttle = sp < v ? clamp((v - sp) * 1.6, .2, 1) : 0; I.brake = sp > v + .35 ? clamp((sp - v) * .55, 0, 1) : 0;
+    I.steer = clamp(del / lim, -1, 1); I.hand = this.ht > 0 && sp > 2 ? 1 : 0; I.boost = this.bt > 0 ? 1 : 0; if (this.back > 0) { this.back -= dt; I.throttle = 0; I.brake = 1; I.steer = -I.steer; return; } I.throttle = sp < v || this.bt > 0 ? clamp((v - sp) * 1.6, .25, 1) : 0; I.brake = sp > v + .35 && this.bt <= 0 ? clamp((sp - v) * .55, 0, 1) : 0;
     this.bad = sp < .8 ? this.bad + dt : Math.max(0, this.bad - dt * 2); if (this.bad > .9 && this.bad < 1.0) { this.back = .55; } if (this.bad > 3 || c.flip > 1 || d > 6) { this.bad = 0; this.rescue(i); }
   }
   rescue(i) { const R = this.r, t = R.t[i]; this.c.place([R.p[i][0], .25, R.p[i][1]], Math.atan2(-t[1], t[0])); }
