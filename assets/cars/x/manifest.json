@@ -213,5 +213,49 @@
         "Nero"
       ]
     ]
+  },
+  {
+    "id": "mcqueen",
+    "ext": true,
+    "tex": true,
+    "name": "Lightning McQueen",
+    "kind": "Endurance racer",
+    "year": 2026,
+    "cast": "No. 96",
+    "wheel": "wheel_mcqueen",
+    "ax": 22,
+    "rx": -22,
+    "R": 6.4,
+    "Rr": 6.4,
+    "ty": 15.4,
+    "tr": 15.4,
+    "h": 23.81,
+    "len": 35.76,
+    "wid": 18.22,
+    "ws": 1,
+    "tuck": 0,
+    "speed": 0.9,
+    "accel": 0.7,
+    "grip": 0.72,
+    "mass": 0.95,
+    "engine": "v8",
+    "soft": 1.05,
+    "paints": [
+      [
+        "#c91c18",
+        0.55,
+        "Primary"
+      ],
+      [
+        "#d8d8d6",
+        0.85,
+        "Silver"
+      ],
+      [
+        "#23252a",
+        0.7,
+        "Nero"
+      ]
+    ]
   }
 ]

@@ -116,6 +116,7 @@ const list = fs.existsSync(MANIFEST) ? JSON.parse(fs.readFileSync(MANIFEST, 'utf
 const entry = {
   id,
   ext: true,
+  ...(JSON.parse(fs.readFileSync(cfgPath, 'utf8')).tex ? { tex: true } : {}),
   name: displayName,
   kind: base.kind,
   year: new Date().getFullYear(),

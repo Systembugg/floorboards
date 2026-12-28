@@ -1,12 +1,14 @@
 {
   "id": "m6gt3",
-  "front": "-z",
+  "front": "+z",
   "wheelbase": 44,
-  "wheel": "wheel_(lf|lr|rf|rr)",
+  "wheel": "tire",
   "paint": "paint|body",
-  "glass": "GRILL|material|WINDOWS|WINDOWrear|brakelightsglass|carshadow|floor|fogglass|headlightsglass|supportlogo",
+  "glass": "GRILL|material|WINDOWS|WINDOWrear|brakelightsglass|fogglass|headlightsglass|supportlogo",
   "head": "HEADLIGHT|headlightsglass",
   "tail": "BRAKEDISC|BRAKELIGHT|brakelightsglass",
-  "skip": "shadow|plane|ground",
+  "skip": "shadow|plane|ground|carshadow|floor",
+  "tex": true,
+  "wheelCapture": true,
   "tris": 70000
 }
