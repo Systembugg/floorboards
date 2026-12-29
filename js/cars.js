@@ -135,7 +135,7 @@ export class Car {
     this.wheels.forEach((w, i) => { const h = v.wh[i], y = Math.min(w.y0 + .05, Math.max(w.y0 - .032, .16 - h.d + w.R)); w.y = w.y === undefined ? y : w.y + (y - w.y) * .6; w.steer.position.y = w.y; w.steer.rotation.y = w.front ? -v.steer : 0; this.spin(w, h.ang); }); this.sync(); this.far = cam && this.pos.distanceToSquared(cam) > 60;
   }
   park(x, y, z, yaw) { this.root.position.set(x, y, z); this.root.rotation.set(0, yaw, 0); this.body.rotation.set(0, 0, 0); this.body.position.y = 0; this.sway = null; this.wheels.forEach((w, i) => { w.steer.position.y = w.y0; w.steer.rotation.y = w.front ? .22 : 0; this.spin(w, i * 1.3); }); this.sync(); this.far = false; }
-  show(on) { const e = this.kit.e, i = e.dyn.indexOf(this); if (on && i < 0) { const used = e.dyn.map(d => d.tid); this.tid = [0, 1, 2, 3, 4, 5, 6].find(k => !used.includes(k)) ?? 6; this.U.uId.value = this.tid / 8; this.prevM = null; e.sDyn.add(this.root); e.dyn.push(this); } if (!on && i >= 0) { e.sDyn.remove(this.root); e.dyn.splice(i, 1); this.prevM = null; } }
+  show(on) { const e = this.kit.e, i = e.dyn.indexOf(this); if (on && i < 0) { const used = e.dyn.map(d => d.tid); this.tid = [0, 1, 2, 3, 4, 5, 6].find(k => !used.includes(k)); this.U.uId.value = (this.tid ?? 7) / 8; this.prevM = null; e.sDyn.add(this.root); e.dyn.push(this); } if (!on && i >= 0) { e.sDyn.remove(this.root); e.dyn.splice(i, 1); this.prevM = null; } }
   spin(w, a) { w.spin.rotation.z = w.sd > 0 ? -a : a; }
   sync() { this.root.updateMatrixWorld(true); this.pos.setFromMatrixPosition(this.root.matrixWorld); }
 }
