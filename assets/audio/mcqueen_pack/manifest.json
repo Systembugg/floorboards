@@ -1,195 +1,132 @@
 {
-  "source_file": "mcqueen_src.wav",
+  "pack_name": "mcqueen_v8_engine_pack",
   "sample_rate": 48000,
   "channels": 2,
   "bit_depth": 16,
-  "clips": [
+  "loops": [
     {
-      "file": "loops/engine_idle_loop.wav",
-      "category": "loop",
-      "loopable": true,
-      "duration_sec": 1.312,
-      "source_range_sec": [
-        1.42,
-        2.94
-      ],
-      "description": "Seamless engine idle loop (low steady rumble)"
+      "file": "loops/idle.wav",
+      "rpm": 900,
+      "duration_sec": 1.276,
+      "source": "Cars 2 (idle.wav)",
+      "description": "Choppy V8 idle rumble"
     },
     {
-      "file": "loops/engine_rpm_low_loop.wav",
-      "category": "loop",
-      "loopable": true,
-      "duration_sec": 0.832,
-      "source_range_sec": [
-        3.4,
-        4.75
-      ],
-      "description": "Seamless low-RPM cruising/acceleration layer"
+      "file": "loops/on_very_low.wav",
+      "rpm": 1800,
+      "duration_sec": 1.267,
+      "source": "Cars 2 (on_4.wav)",
+      "description": "Pulling off the line (closes idle->low gap)"
     },
     {
-      "file": "loops/engine_rpm_mid_loop.wav",
-      "category": "loop",
-      "loopable": true,
-      "duration_sec": 1.006,
-      "source_range_sec": [
-        12.6,
-        14.1
-      ],
-      "description": "Seamless mid-RPM engine roar layer"
+      "file": "loops/on_low.wav",
+      "rpm": 3000,
+      "duration_sec": 1.253,
+      "source": "Cars 2 (on_8.wav)",
+      "description": "Low-RPM V8 pull"
     },
     {
-      "file": "loops/engine_rpm_high_loop.wav",
-      "category": "loop",
-      "loopable": true,
-      "duration_sec": 1.155,
-      "source_range_sec": [
-        24.4,
-        26.8
-      ],
-      "description": "Seamless high-RPM / top-gear cruise loop"
+      "file": "loops/on_mid.wav",
+      "rpm": 4800,
+      "duration_sec": 1.233,
+      "source": "Cars 2 (on_20.wav)",
+      "description": "Mid-RPM NASCAR roar"
     },
     {
-      "file": "loops/engine_decel_loop.wav",
-      "category": "loop",
-      "loopable": true,
-      "duration_sec": 0.88,
-      "source_range_sec": [
-        29.85,
-        31.25
-      ],
-      "description": "Seamless off-throttle engine braking / coasting loop"
+      "file": "loops/on_high.wav",
+      "rpm": 6800,
+      "duration_sec": 1.242,
+      "source": "Cars 2 (on_20_1.wav)",
+      "description": "High-RPM V8 scream"
     },
     {
-      "file": "oneshots/engine_start.wav",
-      "category": "oneshot",
-      "loopable": false,
-      "duration_sec": 1.13,
-      "source_range_sec": [
-        0.32,
-        1.45
-      ],
-      "description": "Ignition cranking and startup roar"
+      "file": "loops/off_low.wav",
+      "rpm": 2600,
+      "duration_sec": 1.044,
+      "source": "Cars 2 (off_8.wav)",
+      "description": "Off-throttle burble / coast"
     },
     {
-      "file": "oneshots/engine_launch.wav",
-      "category": "oneshot",
-      "loopable": false,
-      "duration_sec": 1.443,
-      "source_range_sec": [
-        2.958,
-        4.401
-      ],
-      "description": "Hard throttle launch punch from idle"
+      "file": "loops/off_mid.wav",
+      "rpm": 4500,
+      "duration_sec": 1.179,
+      "source": "Cars 2 (off_20.wav)",
+      "description": "Engine braking"
     },
     {
-      "file": "oneshots/gear_shift_1_to_2.wav",
-      "category": "oneshot",
-      "loopable": false,
-      "duration_sec": 0.922,
-      "source_range_sec": [
-        11.399,
-        12.321
-      ],
-      "description": "Upshift 1st to 2nd gear (clutch drop + catch)"
-    },
-    {
-      "file": "oneshots/gear_shift_2_to_3.wav",
-      "category": "oneshot",
-      "loopable": false,
-      "duration_sec": 0.9,
-      "source_range_sec": [
-        16.05,
-        16.95
-      ],
-      "description": "Upshift 2nd to 3rd gear (clutch drop + catch)"
-    },
-    {
-      "file": "oneshots/gear_shift_3_to_4.wav",
-      "category": "oneshot",
-      "loopable": false,
-      "duration_sec": 0.76,
-      "source_range_sec": [
-        19.621,
-        20.38
-      ],
-      "description": "Upshift 3rd to 4th gear (snappy shift)"
-    },
-    {
-      "file": "oneshots/downshift_blip.wav",
-      "category": "oneshot",
-      "loopable": false,
-      "duration_sec": 0.46,
-      "source_range_sec": [
-        29.18,
-        29.64
-      ],
-      "description": "Aggressive downshift throttle blip / rev-match"
-    },
-    {
-      "file": "oneshots/engine_decel_full.wav",
-      "category": "oneshot",
-      "loopable": false,
-      "duration_sec": 5.993,
-      "source_range_sec": [
-        29.599,
-        35.592
-      ],
-      "description": "Full off-throttle coasting and RPM wind-down"
-    },
-    {
-      "file": "oneshots/engine_stop.wav",
-      "category": "oneshot",
-      "loopable": false,
-      "duration_sec": 3.053,
-      "source_range_sec": [
-        34.398,
-        37.45
-      ],
-      "description": "Engine shutoff and final low-frequency decay"
-    },
-    {
-      "file": "pulls/gear_1_pull.wav",
-      "category": "pull",
-      "loopable": false,
-      "duration_sec": 8.458,
-      "source_range_sec": [
-        2.972,
-        11.43
-      ],
-      "description": "Full 1st gear acceleration pull"
-    },
-    {
-      "file": "pulls/gear_2_pull.wav",
-      "category": "pull",
-      "loopable": false,
-      "duration_sec": 3.85,
-      "source_range_sec": [
-        12.23,
-        16.081
-      ],
-      "description": "Full 2nd gear acceleration pull"
-    },
-    {
-      "file": "pulls/gear_3_pull.wav",
-      "category": "pull",
-      "loopable": false,
-      "duration_sec": 2.781,
-      "source_range_sec": [
-        16.869,
-        19.65
-      ],
-      "description": "Full 3rd gear acceleration pull"
-    },
-    {
-      "file": "pulls/gear_4_pull.wav",
-      "category": "pull",
-      "loopable": false,
-      "duration_sec": 7.59,
-      "source_range_sec": [
-        20.29,
-        27.88
-      ],
-      "description": "Full 4th gear acceleration / top-speed pull"
+      "file": "loops/off_high.wav",
+      "rpm": 6500,
+      "duration_sec": 1.232,
+      "source": "Cars 2 (off_19.wav)",
+      "description": "Lift-off deceleration"
     }
-  ]
+  ],
+  "oneshots": [
+    {
+      "file": "oneshots/start.wav",
+      "duration_sec": 1.85,
+      "source": "Cars 2 (start.wav)",
+      "description": "Press E (starter crank + V8 bark)"
+    },
+    {
+      "file": "oneshots/stop.wav",
+      "duration_sec": 2.399,
+      "source": "mcqueen_src.wav (34.95-37.35s)",
+      "description": "Press E off (V8 shutdown decay)"
+    },
+    {
+      "file": "oneshots/launch.wav",
+      "duration_sec": 1.362,
+      "source": "mcqueen_src.wav (2.96-4.32s)",
+      "description": "Hard launch from standstill"
+    },
+    {
+      "file": "oneshots/shift_up_1.wav",
+      "duration_sec": 0.72,
+      "source": "mcqueen_src.wav (11.46-12.18s)",
+      "description": "1st -> 2nd upshift"
+    },
+    {
+      "file": "oneshots/shift_up_2.wav",
+      "duration_sec": 0.72,
+      "source": "mcqueen_src.wav (16.12-16.84s)",
+      "description": "2nd -> 3rd upshift"
+    },
+    {
+      "file": "oneshots/shift_up_3.wav",
+      "duration_sec": 0.64,
+      "source": "mcqueen_src.wav (19.68-20.32s)",
+      "description": "3rd -> 4th upshift"
+    },
+    {
+      "file": "oneshots/shift_down.wav",
+      "duration_sec": 0.418,
+      "source": "mcqueen_src.wav (29.20-29.62s)",
+      "description": "Downshift rev-match bark"
+    },
+    {
+      "file": "oneshots/pop_1.wav",
+      "duration_sec": 0.269,
+      "source": "mcqueen_src.wav (27.87-28.14s)",
+      "description": "Sharp lift-off pop"
+    },
+    {
+      "file": "oneshots/pop_2.wav",
+      "duration_sec": 0.64,
+      "source": "Cars 2 (rev2.wav tail)",
+      "description": "Short crackle / burble burst"
+    }
+  ],
+  "tonal_matching": {
+    "applied_to": [
+      "oneshots/stop.wav",
+      "oneshots/launch.wav",
+      "oneshots/shift_up_1.wav",
+      "oneshots/shift_up_2.wav",
+      "oneshots/shift_up_3.wav",
+      "oneshots/shift_down.wav",
+      "oneshots/pop_1.wav"
+    ],
+    "method": "Minimum-phase spectral match EQ (0.5-octave smoothed, 80% strength, clamped +-8 dB, 16 kHz gentle roll-off) + 25% stereo width narrowing to unify mcqueen_src.wav one-shots with the Cars 2 NASCAR V8 bank."
+  }
 }

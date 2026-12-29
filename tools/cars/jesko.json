@@ -1,0 +1,12 @@
+{
+    "id":  "jesko",
+    "front":  "-z",
+    "wheelbase":  44,
+    "wheel":  "Wheels_4_47",
+    "paint":  "none_match",
+    "glass":  "none_match",
+    "head":  "none_match",
+    "tail":  "none_match",
+    "skip":  "shadow|plane|ground",
+    "tris":  90000
+}

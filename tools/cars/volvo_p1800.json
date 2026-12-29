@@ -1,0 +1,11 @@
+{
+  "id": "volvo_p1800",
+  "front": "+z",
+  "paint": "none_match",
+  "glass": "glass|wave_glass",
+  "head": "none_match",
+  "tail": "none_match",
+  "wheel": "Mesh Spoke Wheel",
+  "skip": "shadow|plane|ground",
+  "tris": 90000
+}

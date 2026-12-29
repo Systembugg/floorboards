@@ -1,5 +1,6 @@
 // Every sound is made on the spot: wheels on oak, tile, wool and plastic, little metal knocks, glass, wooden blocks, a clock, birds outside.
 import { Motor } from './motor.js';
+import { RevEngine } from './revforge/engine.js';
 export class Sound {
   constructor() { this.on = true; this.tick = 0; this.last = {}; }
   start() {
@@ -10,19 +11,20 @@ export class Sound {
     const ir = c.createBuffer(2, c.sampleRate * .55, c.sampleRate); for (let k = 0; k < 2; k++) { const q = ir.getChannelData(k); for (let i = 0; i < q.length; i++) q[i] = (Math.random() * 2 - 1) * Math.pow(1 - i / q.length, 4.2) * .5; } this.room = c.createConvolver(); this.room.buffer = ir; const rg = c.createGain(); rg.gain.value = .32; this.room.connect(rg); rg.connect(this.out);
     this.bus = c.createGain(); this.bus.connect(this.out); this.bus.connect(this.room);
     this.roll = this._loop('bandpass', 420, .8); this.rattle = this._loop('bandpass', 2600, 1.4); this.skid = this._loop('bandpass', 1500, 2.2); this.chirp = [this._loop('bandpass', 830, 17), this._loop('bandpass', 1270, 21)]; this.rush = this._loop('bandpass', 700, .7); this.air = this._loop('lowpass', 240, .3);
-    this.air.g.gain.value = .05; this.motor = new Motor(c, this.bus); this.motor.pop = (t, g) => this.pop(t, g); if (this.want) this.motor.use(...this.want); this.nextBird = c.currentTime + 3; this.nextTick = c.currentTime + 1;
+    this.air.g.gain.value = .05; this.motor = new Motor(c, this.bus); this.motor.pop = (t, g) => this.pop(t, g); this.rev = new RevEngine(c, this.out); if (this.want) this._car(); this.nextBird = c.currentTime + 3; this.nextTick = c.currentTime + 1;
   }
   _loop(type, f, q) { const c = this.c, s = c.createBufferSource(), k = c.createBiquadFilter(), g = c.createGain(); s.buffer = this.noise; s.loop = true; s.loopStart = Math.random(); k.type = type; k.frequency.value = f; k.Q.value = q; g.gain.value = 0; s.connect(k); k.connect(g); g.connect(this.bus); s.start(0, Math.random()); return { s, k, g }; }
   mute(m) { this.on = !m; if (this.out) this.out.gain.setTargetAtTime(this.on ? 1.05 : 0, this.c.currentTime, .05); }
   _set(p, v, t = .05) { p.setTargetAtTime(v, this.c.currentTime, t); }
-  hush() { if (!this.c) return; for (const k of [this.roll, this.rattle, this.skid, this.rush, ...this.chirp]) this._set(k.g.gain, 0, .08); this.motor.hush(); }
-  car(spec, rivals) { this.want = [spec, rivals]; this.motor?.use(spec, rivals); }
+  hush() { if (!this.c) return; for (const k of [this.roll, this.rattle, this.skid, this.rush, ...this.chirp]) this._set(k.g.gain, 0, .08); this.motor.hush(); this.rev.hush(); }
+  car(spec, rivals) { this.want = [spec, rivals]; if (this.motor) this._car(); }
+  async _car() { const want = this.want, [spec, rivals] = want; this.motor.stop(); this.rev.stop(); const own = !!spec.revforge && await this.rev.use(spec); if (this.want === want) this.motor.use(spec, rivals, own); }
   pop(t, g) { const c = this.c, s = c.createBufferSource(), k = c.createBiquadFilter(), a = c.createGain(); s.buffer = this.noise; k.type = 'lowpass'; k.frequency.value = 500 + Math.random() * 700; a.gain.setValueAtTime(g * 2.2, t); a.gain.exponentialRampToValueAtTime(1e-4, t + .05 + Math.random() * .05); s.connect(k); k.connect(a); a.connect(this.bus); s.start(t, Math.random() * 1.5, .16); }
   drive(v, room, dt = 1 / 60, near = 1) {
     if (!this.c) return; const sp = Math.min(Math.abs(v.speed) / 11.5, 1.4), g = v.ground / 4, k = v.surface, lawn = k === 'grass', soft = k === 'rug' || lawn, tr = k === 'track'; if (v.splash > 1.2) this.splash(v.splash); v.splash = 0;
     this._set(this.roll.k.frequency, lawn ? 1500 + sp * 1900 : soft ? 190 + sp * 160 : tr ? 620 + sp * 900 : 330 + sp * 640); this._set(this.roll.g.gain, g * Math.pow(sp, 1.15) * (soft ? .17 : tr ? .38 : .22)); this._set(this.rattle.g.gain, g * sp * (soft ? .008 : tr ? .08 : .032) + g * Math.min(1, sp) * (v.rub || 0) * .13); this._set(this.rattle.k.frequency, 2000 + sp * 1900);
     const sl = Math.min(1, Math.max(0, (v.slip - .25) / 2.4)), tile = room === 'kit' || room === 'bath'; this._set(this.skid.g.gain, g * sl * (soft ? .07 : .085), .04); this._set(this.skid.k.frequency, soft ? 520 : 1100 + 700 * sl); this.chirp.forEach((q, i) => { this._set(q.g.gain, soft || tr ? 0 : g * Math.pow(sl, 1.4) * (i ? .26 : .40), .05); this._set(q.k.frequency, (i ? 1270 : 830) * (tile ? 1.35 : 1) * (.92 + .22 * sl + .05 * Math.sin(this.c.currentTime * 23 + i)), .03); }); this._set(this.rush.g.gain, v.boosting ? .26 : 0, .09); this._set(this.rush.k.frequency, 600 + sp * 1500, .1);
-    this.motor.run(v, dt, near); this.motor.others(v, dt); if (v.shifts !== this.shifts) { if (this.shifts !== undefined && !v.E.ev) this.knock(150, .02, .05, 1.6); this.shifts = v.shifts; }
+    this.motor.run(v, dt, near); this.rev.run(v, near); this.motor.others(v, dt); if (v.shifts !== this.shifts) { if (this.shifts !== undefined && !v.E.ev) this.knock(150, .02, .05, 1.6); this.shifts = v.shifts; }
     // gaps between boards, joints between tiles
     if (g > .4 && k === 'floor' && room !== 'loft' && sp > .08) { const x = v.p[0] / 10, y = -v.p[2] / 10, a = room === 'out' ? Math.floor(x / .44 + Math.sin(y * 3)) : tile ? Math.floor(x / .3) : Math.floor(y / .135), b = room === 'out' ? Math.floor(y / .44) : tile ? Math.floor(y / .3) : Math.floor(x / .78 + Math.floor(y / .135) * .37); if (a !== this.last.a || b !== this.last.b) { this.knock(tile ? 900 : 260 + (a * 37 % 90), .022, Math.min(.13, .04 + sp * .07), tile ? 5 : 2.5); this.last = { a, b }; } }
     this.around(room);

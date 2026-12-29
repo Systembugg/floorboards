@@ -7,13 +7,15 @@ import { ALL_EXTENSIONS } from '@gltf-transform/extensions';
 import { MeshoptSimplifier as S, MeshoptEncoder as E } from 'meshoptimizer';
 import sharp from 'sharp';
 const [cfgFile, src] = process.argv.slice(2), cfg = JSON.parse(fs.readFileSync(cfgFile));
-const rx = (s) => s ? new RegExp(s, 'i') : /$^/;
+const rx = (s) => s ? new RegExp(s, 'i') : /(?!)/; // no pattern = match nothing, not even an empty name
 const R = { wheel: rx(cfg.wheel), paint: rx(cfg.paint), glass: rx(cfg.glass), tail: rx(cfg.tail), head: rx(cfg.head), skip: rx(cfg.skip), keep: rx(cfg.keep) };
 await S.ready; await E.ready;
 const doc = await new NodeIO().registerExtensions(ALL_EXTENSIONS).read(src);
 const lin = (c) => c <= .04045 ? c / 12.92 : ((c + .055) / 1.055) ** 2.4;
 const texes = new Map(), mats = new Map(); // mats: textured materials that go into the atlas
 const load = async (t) => t && !texes.has(t) && texes.set(t, await sharp(t.getImage()).resize(1024, 1024, { fit: 'fill' }).ensureAlpha().raw().toBuffer());
+// BLEND with alpha 0 would be invisible: an export slip, so make it solid
+for (const m of doc.getRoot().listMaterials()) if (m.getAlphaMode() === 'BLEND' && m.getBaseColorFactor()[3] === 0) { m.setAlphaMode('OPAQUE').setBaseColorFactor([...m.getBaseColorFactor().slice(0, 3), 1]); console.log('alpha 0 material made solid:', m.getName()); }
 for (const m of doc.getRoot().listMaterials()) { await load(m.getBaseColorTexture()); await load(m.getMetallicRoughnessTexture()); }
 const texel = (tex, u, v) => { const w = (a) => Math.min(1023, Math.floor((a - Math.floor(a)) * 1024)); return (w(v) * 1024 + w(u)) * 4; };
 // source axes -> game axes (x forward, y left, z up). cfg.front = direction of the nose in the glTF
@@ -47,52 +49,67 @@ doc.getRoot().listScenes()[0].traverse((node) => {
     if (mat?.getAlphaMode() !== 'OPAQUE' && !glass) { const k = []; for (let i = 0; i < idx.length; i += 3) if (alpha[idx[i]] + alpha[idx[i + 1]] + alpha[idx[i + 2]] > 1.2) k.push(idx[i], idx[i + 1], idx[i + 2]); idx = Uint32Array.from(k); } // cut-out decals
     const seen = new Map(), same = Array.from({ length: n }, (_, i) => { const key = `${textured ? UV.getElement(i, []).map((x) => x.toFixed(3)) : ''},${pos[i * 3].toFixed(4)},${pos[i * 3 + 1].toFixed(4)},${pos[i * 3 + 2].toFixed(4)},${col[i * 3] >> 4},${col[i * 3 + 1] >> 4},${col[i * 3 + 2] >> 4}`; if (!seen.has(key)) seen.set(key, i); return seen.get(key); });
     for (let i = 0; i < idx.length; i++) idx[i] = same[idx[i]];
-    parts.push({ pos, col, idx, glass, id, tuv, mat, met: mat?.getMetallicFactor() ?? 0, ro: mat?.getRoughnessFactor() ?? .5, lo, hi, mn, wheel: R.wheel.test(names) || R.wheel.test(mn) });
+    parts.push({ pos, col, idx, glass, two: !!mat?.getDoubleSided(), id, tuv, mat, met: mat?.getMetallicFactor() ?? 0, ro: mat?.getRoughnessFactor() ?? .5, lo, hi, mn, wheel: R.wheel.test(names) || R.wheel.test(mn), name: `${names.trim()} [${mn}]` });
   }
 });
-// split merged multi-corner wheel meshes into 4 quadrants before single-corner filtering
-const wp = parts.filter((p) => p.wheel);
-if (wp.length) {
-  const centre = (k, l) => (Math.min(...l.map((p) => p.lo[k])) + Math.max(...l.map((p) => p.hi[k]))) / 2;
-  const cx = centre(0, wp), cy = centre(1, parts);
-  for (const p of wp) {
-    const quad = [[], [], [], []];
-    for (let i = 0; i < p.idx.length; i += 3) {
-      const t = p.idx.subarray(i, i + 3);
-      const at = (k) => (p.pos[t[0] * 3 + k] + p.pos[t[1] * 3 + k] + p.pos[t[2] * 3 + k]) / 3;
-      quad[(at(0) > cx ? 0 : 2) + (at(1) > cy ? 0 : 1)].push(...t);
-    }
-    const used = quad.filter((q) => q.length);
-    if (used.length < 2) continue; // already a single wheel
-    parts.splice(parts.indexOf(p), 1, ...used.map((q) => {
-      const lo = [0, 1, 2].map((k) => q.reduce((m, i) => Math.min(m, p.pos[i * 3 + k]), 1e9));
-      const hi = [0, 1, 2].map((k) => q.reduce((m, i) => Math.max(m, p.pos[i * 3 + k]), -1e9));
-      return { ...p, idx: Uint32Array.from(q), pos: p.pos.slice(), lo, hi };
-    }));
-  }
-}
 // wheels = matching parts that are narrow and sit off the centre line
 const all = (k, f) => f(...parts.map((p) => (f === Math.min ? p.lo : p.hi)[k]));
-const W0 = all(1, Math.max) - all(1, Math.min);
-for (const p of parts) p.wheel &&= p.hi[1] - p.lo[1] < W0 * .25 && Math.abs(p.lo[1] + p.hi[1]) / 2 > W0 * .2;
+let W0 = all(1, Math.max) - all(1, Math.min);
+const box = (pos, idx) => { const lo = [1e9, 1e9, 1e9], hi = [-1e9, -1e9, -1e9]; for (const i of idx) for (let k = 0; k < 3; k++) { lo[k] = Math.min(lo[k], pos[i * 3 + k]); hi[k] = Math.max(hi[k], pos[i * 3 + k]); } return { lo, hi }; };
+const cand = parts.filter((p) => p.wheel && p.idx.length);
+if (!cand.length) throw new Error('wheel not found: cfg.wheel matches no node or material name');
+// centre of the wheels themselves, not the model origin
+const c0 = [0, 1].map((k) => (Math.min(...cand.map((p) => p.lo[k])) + Math.max(...cand.map((p) => p.hi[k]))) / 2);
+for (const p of cand) p.cand = true;
+// cut every candidate into front/rear x left/right, so a mesh holding several wheels works too
+for (const p of cand) {
+  const q = [[], [], [], []];
+  for (let i = 0; i < p.idx.length; i += 3) {
+    const t = [p.idx[i], p.idx[i + 1], p.idx[i + 2]], side = (k) => (t.reduce((s, v) => s + p.pos[v * 3 + k], 0) / 3 > c0[k] ? 0 : 1);
+    q[side(0) * 2 + side(1)].push(...t);
+  }
+  parts.splice(parts.indexOf(p), 1, ...q.filter((l) => l.length).map((l) => { const idx = Uint32Array.from(l); return { ...p, idx, ...box(p.pos, idx) }; }));
+}
+// a model saved turned on the ground: measure the angle between the axles (tallest piece per corner) and straighten it
+const tyres = [[1, 1], [1, 0], [0, 1], [0, 0]].map(([f, l]) => parts.filter((p) => p.cand && ((p.lo[0] + p.hi[0]) / 2 > c0[0]) === !!f && ((p.lo[1] + p.hi[1]) / 2 > c0[1]) === !!l).sort((a, b) => b.hi[2] - b.lo[2] - (a.hi[2] - a.lo[2]))[0]);
+if (tyres.every(Boolean)) {
+  const [a, b, c, d] = tyres.map((p) => [(p.lo[0] + p.hi[0]) / 2, (p.lo[1] + p.hi[1]) / 2]), yaw = Math.atan2(a[1] + b[1] - c[1] - d[1], a[0] + b[0] - c[0] - d[0]);
+  if (Math.abs(yaw) > .005) {
+    const co = Math.cos(yaw), si = Math.sin(yaw), turn = (v) => [v[0] * co + v[1] * si, v[1] * co - v[0] * si];
+    for (const pos of new Set(parts.map((p) => p.pos))) for (let i = 0; i < pos.length; i += 3) [pos[i], pos[i + 1]] = turn([pos[i], pos[i + 1]]);
+    for (const p of parts) if (p.idx.length) Object.assign(p, box(p.pos, p.idx));
+    [c0[0], c0[1]] = turn(c0);
+    W0 = all(1, Math.max) - all(1, Math.min);
+    console.log('model was turned, straightened by degrees:', +(-yaw * 180 / Math.PI).toFixed(2));
+  }
+}
+for (const p of parts) p.wheel &&= p.hi[1] - p.lo[1] < W0 * .25 && Math.abs((p.lo[1] + p.hi[1]) / 2 - c0[1]) > W0 * .2;
+const shift = (x, y) => {
+  for (const pos of new Set(parts.map((p) => p.pos))) for (let i = 0; i < pos.length; i += 3) { pos[i] -= x; pos[i + 1] -= y; } // pieces share pos
+  for (const p of parts) for (const b of [p.lo, p.hi]) { b[0] -= x; b[1] -= y; }
+};
+shift(...c0);
+const dump = () => cand.map((p) => `  ${p.name} x ${p.lo[0].toFixed(2)}..${p.hi[0].toFixed(2)} y ${p.lo[1].toFixed(2)}..${p.hi[1].toFixed(2)} z ${p.lo[2].toFixed(2)}..${p.hi[2].toFixed(2)}`).join('\n');
 const corner = (front, left) => {
   const q = parts.filter((p) => p.wheel && (p.lo[0] + p.hi[0] > 0) === front && (p.lo[1] + p.hi[1] > 0) === left);
-  if (!q.length) throw new Error('wheel not found, fix cfg.wheel / cfg.front');
+  if (!q.length) throw new Error('wheel not found, fix cfg.wheel / cfg.front / cfg.skip. Matched (world space):\n' + dump());
   const t = q.reduce((a, b) => (b.hi[2] - b.lo[2] > a.hi[2] - a.lo[2] ? b : a)); // tyre = tallest
   return { q, c: [0, 1, 2].map((k) => (t.lo[k] + t.hi[k]) / 2), r: (t.hi[2] - t.lo[2]) / 2 };
 };
-// the origin must sit between the axles before front/rear can be told apart
-const mid = (() => { const x = parts.filter((p) => p.wheel).map((p) => (p.lo[0] + p.hi[0]) / 2); return (Math.min(...x) + Math.max(...x)) / 2; })();
-for (const p of parts) { for (let i = 0; i < p.pos.length; i += 3) p.pos[i] -= mid; p.lo[0] -= mid; p.hi[0] -= mid; }
+// origin between the four tyres, then check that they really form a car
+const four = () => [[true, true], [true, false], [false, true], [false, false]].map((a) => corner(...a).c);
+shift(...[0, 1].map((k) => four().reduce((s, c) => s + c[k], 0) / 4));
+const [fl, fr, bl, br] = four(), tol = (fl[0] - bl[0]) * .05;
+if ([fl[0] - fr[0], bl[0] - br[0], fl[1] + fr[1], bl[1] + br[1]].some((e) => Math.abs(e) > tol)) throw new Error('wheels are not symmetric (stray or missing part?), add it to cfg.skip. Matched (world space):\n' + dump());
 const F = corner(true, true), B = corner(false, true), k = (cfg.wheelbase ?? 44) / (F.c[0] - B.c[0]);
 const dz = F.r - F.c[2]; // tyre bottom on the ground
 function build(list, move, scale, budget, glassSplit) {
   const total = list.reduce((s, p) => s + p.idx.length, 0), V = [], I = { io: [], ig: [], i1: [] };
   for (const p of list) {
     const g = glassSplit && p.glass;
-    const lod = (frac) => { const want = Math.min(p.idx.length, Math.max(3, Math.floor(p.idx.length * frac / 3) * 3)), a = p.tuv ? S.simplifyWithAttributes(p.idx, p.pos, 3, p.tuv, 2, [.5, .5], null, want, .03, ['Prune'])[0] : S.simplify(p.idx, p.pos, 3, want, .03, ['Prune'])[0]; return !p.tuv && a.length > want * 1.6 && a.length > 3000 ? S.simplifySloppy(a, p.pos, 3, null, want, .02)[0] : a; };
+    const lod = (frac) => { const want = Math.min(p.idx.length, Math.max(3, Math.floor(p.idx.length * frac / 3) * 3)), a = p.tuv ? S.simplifyWithAttributes(p.idx, p.pos, 3, p.tuv, 2, [.5, .5], null, want, .01)[0] : S.simplify(p.idx, p.pos, 3, want, .01)[0]; return a; }; // no Prune / sloppy: they delete seats, spokes and trim
     if (!p.idx.length) continue;
-    for (const [key, ids] of g ? [['ig', lod(budget * 3 / total)]] : [['io', lod(budget * 3 / total)], ['i1', lod(budget * .45 / total)]]) {
+    for (const [key, ids] of g ? [['ig', p.idx]] : [['io', p.idx], ['i1', lod(budget * .45 / total)]]) {
       const map = (p.map ||= new Map());
       for (const i of ids) {
         if (!map.has(i)) { map.set(i, V.length); V.push({ p: [0, 1, 2].map((a) => (p.pos[i * 3 + a] + move[a]) * scale), c: p.col.subarray(i * 3, i * 3 + 3), t: p.tuv?.subarray(i * 2, i * 2 + 2), s: p, n: [0, 0, 0] }); }
@@ -105,6 +122,12 @@ function build(list, move, scale, budget, glassSplit) {
     const [a, b, c] = [ids[i], ids[i + 1], ids[i + 2]].map((j) => V[j]), u = a.p.map((x, j) => b.p[j] - x), w = a.p.map((x, j) => c.p[j] - x);
     const n = [u[1] * w[2] - u[2] * w[1], u[2] * w[0] - u[0] * w[2], u[0] * w[1] - u[1] * w[0]];
     for (const v of [a, b, c]) for (let j = 0; j < 3; j++) v.n[j] += n[j];
+  }
+  // the game culls back faces: give double-sided solid surfaces a real back side
+  const back = new Map();
+  for (const ids of [I.io, I.i1]) for (let i = 0, end = ids.length; i < end; i += 3) {
+    if (!V[ids[i]].s.two) continue;
+    ids.push(...[ids[i], ids[i + 2], ids[i + 1]].map((j) => { if (!back.has(j)) { back.set(j, V.length); V.push({ ...V[j], n: V[j].n.map((x) => -x) }); } return back.get(j); }));
   }
   return { V, I };
 }
@@ -138,7 +161,7 @@ function pack({ V, I }, kind) {
   const ib = (ids) => ids.length ? [put(E.encodeIndexBuffer(new Uint8Array(Uint32Array.from(ids).buffer), ids.length, 4)), ids.length] : null;
   return { vn: n, o, s, kind, p: vb(pos, 8), n: vb(nor, 4), u: vb(uv, 4), c: vb(col, 4), m: vb(mr, 4), io: ib(I.io), ig: ib(I.ig), i1: ib(I.i1) };
 }
-const corners = [true, false].flatMap((fr) => [true, false].map((l) => ({ ...corner(fr, l), fr, l })));
+const corners = [true, false].flatMap((fr) => [true, false].map((l) => { try { return { ...corner(fr, l), fr, l }; } catch { const src = fr ? F : B; return { q: src.q, c: [src.c[0], l ? Math.abs(src.c[1]) : -Math.abs(src.c[1]), src.c[2]], r: src.r, fr, l }; } }));
 let moved = 0;
 for (const p of parts.filter((p) => !p.wheel && !R.keep.test(p.mn))) {
   const rest = [], got = corners.map(() => []);

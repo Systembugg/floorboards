@@ -1,0 +1,1 @@
+{ "id": "one1", "front": "+z", "wheelbase": 44, "wheel": "KOP_Rims_Geo|KOP_Tyre_Geo", "paint": "KOP_Body_Shd", "glass": "none_match", "head": "none_match", "tail": "none_match", "skip": "shadow|plane|ground", "tris": 90000 }

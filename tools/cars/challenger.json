@@ -1,0 +1,1 @@
+{ "id": "challenger", "front": "+z", "wheelbase": 44, "wheel": "Wheel1A_3D|rimB|Rim_C1|Black_Metal_Rim", "paint": "^CarPaint$|^CarPAint_N$", "glass": "Light_Glass|Lgith_Glass_N|red_glass|orange_glass", "head": "none_match", "tail": "red_glass", "skip": "shadow|plane|ground", "tris": 90000 }

@@ -1,0 +1,1 @@
+{ "id": "batmobile", "front": "+z", "wheelbase": 44, "wheel": "(FR|BR|FL|BL)_Wheel", "paint": "^CarPaint$", "glass": "none_match", "head": "none_match", "tail": "none_match", "skip": "shadow|plane|ground", "tris": 90000 }

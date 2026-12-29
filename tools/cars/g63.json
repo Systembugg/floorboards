@@ -1,0 +1,12 @@
+{
+  "id": "g63",
+  "front": "+z",
+  "wheelbase": 44,
+  "wheel": "3DWheel|Wheel1A_3D",
+  "paint": "2020Paint_Material1",
+  "glass": "2020Window_Material1|orange_glass|red_glass",
+  "head": "none_match",
+  "tail": "red_glass",
+  "skip": "shadow|plane|ground",
+  "tris": 90000
+}

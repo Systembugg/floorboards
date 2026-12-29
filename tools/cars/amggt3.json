@@ -1,0 +1,13 @@
+{
+  "id": "amggt3",
+  "front": "+x",
+  "wheelbase": 44,
+  "wheel": "Evo_Rim_Inst|Evo_Tyre_Inst",
+  "keep": "Evo_Caliper_Inst",
+  "paint": "none_match",
+  "glass": "Lights_Glass_Inst|windows_Glass_Inst",
+  "head": "Interactive_Lights",
+  "tail": "none_match",
+  "skip": "shadow|plane|ground",
+  "tris": 90000
+}

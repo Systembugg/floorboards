@@ -68,6 +68,54 @@ export class Motor {
     this.packs ||= new Map();
     const base = `assets/audio/${carId}_pack`;
     const get = async (p) => { try { const r = await fetch(`${base}/${p}`); return r.ok ? await this.c.decodeAudioData(await r.arrayBuffer()) : null; } catch { return null; } };
+    let mf = null;
+    try { const mr = await fetch(`${base}/manifest.json`); if (mr.ok) mf = await mr.json(); } catch {}
+    if (!mf) { this.packs.set(carId, null); return null; }
+    // New RPM-matched dual-layer (on/off throttle) pack format
+    if (Array.isArray(mf.loops) && mf.loops.length && mf.loops[0].file) {
+      const loadList = async (items) => (await Promise.all(items.map(async (it) => { const b = await get(it.file); return b ? { buf: b, rpm: it.rpm } : null; }))).filter(Boolean).sort((a, b) => a.rpm - b.rpm);
+      const idleMeta = mf.loops.find(x => /idle/i.test(x.file));
+      const onMeta = mf.loops.filter(x => /\/on_/i.test(x.file));
+      const offMeta = mf.loops.filter(x => /\/off_/i.test(x.file));
+      const [idleBuf, onLoops, offLoops, ign, shut, launch, s1, s2, s3, downBlip, p1, p2] = await Promise.all([
+        idleMeta ? get(idleMeta.file) : null,
+        loadList(onMeta),
+        loadList(offMeta),
+        get('oneshots/start.wav'),
+        get('oneshots/stop.wav'),
+        get('oneshots/launch.wav'),
+        get('oneshots/shift_up_1.wav'),
+        get('oneshots/shift_up_2.wav'),
+        get('oneshots/shift_up_3.wav'),
+        get('oneshots/shift_down.wav'),
+        get('oneshots/pop_1.wav'),
+        get('oneshots/pop_2.wav'),
+      ]);
+      // every loop to the same loudness (idle and off-throttle quieter), seams cross-faded, one-shots kept below clipping
+      const scale = (b, k) => { for (let ch = 0; ch < b.numberOfChannels; ch++) { const d = b.getChannelData(ch); for (let i = 0; i < d.length; i++) d[i] *= k; } };
+      const stat = (b) => { const d = b.getChannelData(0); let e = 0, pk = 0; for (let i = 0; i < d.length; i++) { e += d[i] * d[i]; pk = Math.max(pk, Math.abs(d[i])); } return { rms: Math.sqrt(e / d.length) || 1e-6, pk: pk || 1e-6 }; };
+      const loop = (b, db) => { const n = Math.floor(b.sampleRate * .03); for (let ch = 0; ch < b.numberOfChannels; ch++) { const d = b.getChannelData(ch), L = d.length - n; for (let i = 0; i < n; i++) { const w = i / n; d[i] = d[i] * Math.sin(w * 1.5708) + d[L + i] * Math.cos(w * 1.5708); } } const x = stat(b); scale(b, Math.min(10 ** (db / 20) / x.rms, .9 / x.pk)); b.loopLen = (b.length - n) / b.sampleRate; };
+      if (idleBuf) loop(idleBuf, -19);
+      for (const x of onLoops) loop(x.buf, -15);
+      for (const x of offLoops) loop(x.buf, -19);
+      for (const b of [ign, launch, s1, s2, s3, downBlip, p1, p2]) if (b) scale(b, .6 / stat(b).pk);
+      const pops = [p1, p2].filter(Boolean);
+      const pack = (idleBuf || onLoops.length || offLoops.length) ? {
+        v2: true,
+        idle: idleBuf ? { buf: idleBuf, rpm: idleMeta?.rpm || 900 } : null,
+        onLoops,
+        offLoops,
+        idleRpm: idleMeta?.rpm || 900,
+        redlineRpm: Math.max(7200, ...onLoops.map(x => x.rpm + 800)),
+        ign, shut, launch,
+        upshifts: [s1, s2, s3],
+        downBlip,
+        pops,
+      } : null;
+      this.packs.set(carId, pack);
+      return pack;
+    }
+    // Legacy pack format fallback
     const [idle, low, mid, high, decelLoop, ign, launch, s12, s23, s34, downBlip, pops, shut] = await Promise.all([
       get('loops/engine_idle_loop.wav'),
       get('loops/engine_rpm_low_loop.wav'),
@@ -91,7 +139,7 @@ export class Motor {
     if (!buf || !this.c) return;
     const s = this.c.createBufferSource(), g = this.c.createGain();
     s.buffer = buf; g.gain.value = gain;
-    s.connect(g); g.connect(this.out);
+    s.connect(g); g.connect(this.lim || this.out);
     s.start(0);
     return s;
   }
@@ -117,16 +165,24 @@ export class Motor {
     if (pk?.shut) await this.playOne(pk.shut, 1.5);
   }
   // builds the loops one at a time between frames, so nothing stutters
-  async use(spec, rivals = []) {
-    this.stop(); const id = this.id = Symbol(), E = spec.engine, c = this.c, f = c.createBiquadFilter(), g = c.createGain(); f.type = 'lowpass'; f.frequency.value = 2000; f.Q.value = .4; g.gain.value = 0; f.connect(g); g.connect(this.out); const V = { E, f, g, b: [], kind: E.kind, raw: null, pack: null, id: spec.id }; const rest = () => new Promise(r => setTimeout(r, 4));
-    const pk = spec.ext ? await this.loadPack(spec.id) : null;
+  async use(spec, rivals = [], own = false) {
+    this.stop(); const id = this.id = Symbol(), E = spec.engine, c = this.c, f = c.createBiquadFilter(), g = c.createGain(); f.type = 'lowpass'; f.frequency.value = 2000; f.Q.value = .4; g.gain.value = 0; f.connect(g); if (!this.lim) { const l = this.lim = c.createDynamicsCompressor(); l.threshold.value = -6; l.knee.value = 4; l.ratio.value = 12; l.attack.value = .003; l.release.value = .12; l.connect(this.out); } g.connect(this.lim); const V = { E, f, g, b: [], kind: E.kind, raw: null, pack: null, id: spec.id }; const rest = () => new Promise(r => setTimeout(r, 4));
+    const pk = !own && spec.ext ? await this.loadPack(spec.id) : null;
     if (this.id !== id) return;
-    if (pk) {
+    if (pk?.v2) {
+      const mk = (it) => { const s = this.src(it.buf, f); s.s.loopEnd = it.buf.loopLen || it.buf.duration; s.rpm = it.rpm; return s; };
+      V.packV2 = true;
+      V.idle = pk.idle ? mk(pk.idle) : null;
+      V.on = pk.onLoops.map(mk);
+      V.off = pk.offLoops.map(mk);
+      if (V.idle) V.idle.g.gain.value = 1;
+      this.v = V;
+    } else if (pk) {
       V.pack = pk.loops.map((buf, i) => { if (!buf) return null; const s = this.src(buf, f); s.g.gain.value = i === 0 ? 1 : 0; return s; });
       V.decel = pk.decelLoop ? this.src(pk.decelLoop, f) : null;
       if (V.decel) V.decel.g.gain.value = 0;
       this.v = V;
-    } else {
+    } else if (!own) {
       const smp = spec.ext ? await this.loadSample(spec.id) : null;
       if (this.id !== id) return;
       if (smp) { this.loadStart(spec.id); const s = this.src(smp, f); s.g.gain.value = 1; V.raw = s; this.v = V; }
@@ -134,10 +190,81 @@ export class Motor {
     }
     for (const r of rivals) { await rest(); if (this.id !== id) return; const e = r.spec.engine, p = c.createStereoPanner(), q = c.createBiquadFilter(); q.type = 'lowpass'; q.frequency.value = 1500; q.connect(p); p.connect(this.out); const s = this.src(this.buf(e.kind, .58 * e.red, 1), q); this.rv.push({ r, e, p, q, s, rpm: .58 * e.red }); }
   }
-  stop() { this.id = null; const t = this.c.currentTime + .15; for (const x of [...(this.v?.b.flat() || []), ...(this.v?.raw ? [this.v.raw] : []), ...(this.v?.pack ? this.v.pack.filter(Boolean) : []), ...(this.v?.decel ? [this.v.decel] : []), ...this.rv.map(q => q.s)]) { x.g.gain.setTargetAtTime(0, this.c.currentTime, .03); x.s.stop(t + .1); } this.v = null; this.rv = []; }
+  stop() { this.id = null; this._lastGear = undefined; this._shiftCut = 0; this._rpmS = 0; this._loadS = 0; const t = this.c.currentTime + .15; for (const x of [...(this.v?.b.flat() || []), ...(this.v?.raw ? [this.v.raw] : []), ...(this.v?.pack ? this.v.pack.filter(Boolean) : []), ...(this.v?.decel ? [this.v.decel] : []), ...(this.v?.idle ? [this.v.idle] : []), ...(this.v?.on || []), ...(this.v?.off || []), ...this.rv.map(q => q.s)]) { x.g.gain.setTargetAtTime(0, this.c.currentTime, .03); x.s.stop(t + .1); } this.v = null; this.rv = []; }
   hush() { const t = this.c.currentTime; this.v?.g.gain.setTargetAtTime(0, t, .06); for (const q of this.rv) q.s.g.gain.setTargetAtTime(0, t, .06); }
   run(car, dt, near = 1) {
     const V = this.v, t = this.c.currentTime; if (!V) return; const E = V.E, T = TYPES[V.kind], rev = Math.max(.05, car.rev), rpm = rev * E.red; this.on += ((car.load || 0) - this.on) * Math.min(1, dt * 14); const on = this.on;
+    if (V.packV2) {
+      const pk = this.packs?.get(V.id);
+      if (!V.started) { V.started = true; if (pk?.ign) { this.startEnd = t + Math.min(1.4, pk.ign.duration * .75); this.playOne(pk.ign, .85); } }
+      const starting = this.startEnd && t < this.startEnd;
+      const cut = this._shiftCut && t < this._shiftCut ? .32 : 1;
+      const sp = Math.abs(car.speed || 0), thr = car.in?.throttle || 0;
+      const idleRev = E.idle || .15;
+      const targetRpm = rev <= idleRev
+        ? Math.max(750, pk.idleRpm * (rev / idleRev))
+        : pk.idleRpm + Math.min(1, (rev - idleRev) / (1 - idleRev)) * (pk.redlineRpm - pk.idleRpm);
+      // Forza-style RPM inertia: fast climb, smoother decay so quick taps/shifts never clash
+      if (!this._rpmS) this._rpmS = targetRpm;
+      const rRate = targetRpm > this._rpmS ? 14 : 7.5;
+      this._rpmS += (targetRpm - this._rpmS) * Math.min(1, dt * rRate);
+      const realRpm = this._rpmS;
+      // Smooth load/throttle hysteresis (fast attack, softer lift-off release)
+      const targetLoad = Math.min(1, Math.max(0, on * 0.85 + thr * 0.25));
+      const lRate = targetLoad > (this._loadS || 0) ? 14 : 6.5;
+      this._loadS = (this._loadS || 0) + (targetLoad - (this._loadS || 0)) * Math.min(1, dt * lRate);
+      const load = this._loadS;
+      // Smooth equal-power handoff from stationary idle loop to moving loops
+      const moveStart = pk.idleRpm + 250, moveFull = (V.on[0]?.rpm || 1800) * 0.92;
+      const mv = Math.min(1, Math.max(0, (realRpm - moveStart) / Math.max(100, moveFull - moveStart)));
+      const idleW = Math.cos(mv * 1.5708), moveW = Math.sin(mv * 1.5708);
+      const onW = Math.sqrt(load) * moveW, offW = Math.sqrt(1 - load) * moveW;
+      const duck = starting ? 0.22 : cut;
+      const blendBank = (bank, weight) => {
+        if (!bank.length) return;
+        let i = 0;
+        while (i < bank.length - 2 && realRpm > bank[i + 1].rpm) i++;
+        const aR = bank[i].rpm, bR = bank[i + 1]?.rpm ?? aR;
+        const w = bR > aR ? Math.min(1, Math.max(0, ((realRpm - aR) / (bR - aR) - .3) / .4)) : 0;
+        bank.forEach((s, k) => {
+          const g = (k === i ? Math.cos(w * 1.5708) : k === i + 1 ? Math.sin(w * 1.5708) : 0) * weight * duck;
+          s.g.gain.setTargetAtTime(g, t, .045);
+          if (g > 0.004) s.s.playbackRate.setTargetAtTime(Math.min(1.48, Math.max(0.55, realRpm / s.rpm)), t, .03);
+        });
+      };
+      if (V.idle) {
+        V.idle.g.gain.setTargetAtTime(idleW * duck, t, .05);
+        V.idle.s.playbackRate.setTargetAtTime(Math.min(1.28, Math.max(0.80, realRpm / V.idle.rpm)), t, .035);
+      }
+      blendBank(V.on, onW);
+      blendBank(V.off, offW);
+      // Forza-style transitions: clean live torque-cut dip + crackle pop on shift/lift-off (no overlapping full-engine oneshots)
+      const cd = (k, wait) => { const last = this[k] || 0; if (t > last) { this[k] = t + wait; return true; } return false; };
+      if (pk && !starting) {
+        const gNow = car.gear | 0;
+        if (this._lastGear !== undefined && gNow !== this._lastGear) {
+          if (gNow > this._lastGear && cd('_cdSh', .32)) {
+            this._shiftCut = t + .09;
+            if (pk.pops.length && rev > .55 && Math.random() < .65) {
+              const p = pk.pops[Math.floor(Math.random() * pk.pops.length)];
+              this.playOne(p, .42 + Math.random() * .18);
+            }
+          } else if (gNow < this._lastGear && sp > 2.0 && cd('_cdDn', .42)) {
+            this._shiftCut = t + .05;
+          }
+        }
+        this._lastGear = gNow;
+        if (pk.pops.length && this.was > .55 && on < .28 && rev > .42 && cd('_cdPop', .85)) {
+          const p = pk.pops[Math.floor(Math.random() * pk.pops.length)];
+          this.playOne(p, .5 + Math.random() * .2);
+        }
+      }
+      this.prevSp = sp;
+      this.was = Math.max(this.was * (1 - dt * 3), on);
+      V.f.frequency.setTargetAtTime(6500 + 11500 * load, t, .04);
+      V.g.gain.setTargetAtTime(near * (.55 + .3 * rev + .35 * load) * (car.boosting ? 1.2 : 1), t, .03);
+      return;
+    }
     if (V.pack) {
       const pk = this.packs?.get(V.id);
       const starting = this.startEnd && t < this.startEnd;

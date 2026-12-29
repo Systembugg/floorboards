@@ -1,0 +1,1 @@
+{ "id": "chiron", "front": "-x", "wheelbase": 44, "wheel": "tire_mat5", "paint": "^body\\.001$", "glass": "glass\\.001", "head": "none_match", "tail": "r_glass\\.001", "skip": "shadow|plane|ground", "tris": 90000 }

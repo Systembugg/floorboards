@@ -1,0 +1,11 @@
+{
+  "id": "gt3rs",
+  "front": "+z",
+  "paint": "none_match",
+  "glass": "none_match",
+  "head": "none_match",
+  "tail": "none_match",
+  "wheel": "SSR_Rim|EXT_Tyre",
+  "skip": "shadow|plane|ground",
+  "tris": 90000
+}
