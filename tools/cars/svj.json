@@ -1,3 +1,3 @@
 { "id": "svj", "front": "-z", "wheelbase": 44, "wheel": "wheel_(lf|lr|rf|rr)",
   "paint": "9_36_1$", "glass": "^Material\\.(00[23]|239|24[1345])|003_(43|59)$",
-  "head": "DASHBOARD\\.003_0_1_[0123]$", "tail": "9_36_43$|Material\\.250$", "skip": "9_36_53$", "tris": 70000 }
+  "head": "DASHBOARD\\.003_0_1_[0123]$", "tail": "9_36_43$|Material\\.250$", "skip": "9_36_53$", "tris": 90000, "keep": "9_36_11$" }

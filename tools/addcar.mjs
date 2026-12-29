@@ -1,18 +1,21 @@
 // glTF car -> floorboards format.  node tools/addcar.mjs tools/cars/<id>.json <path/to/scene.gltf>
 // deps: npm i --no-save @gltf-transform/core@4 @gltf-transform/extensions@4 meshoptimizer sharp
 import fs from 'node:fs';
+import { fileURLToPath } from 'node:url';
 import { NodeIO } from '@gltf-transform/core';
 import { ALL_EXTENSIONS } from '@gltf-transform/extensions';
 import { MeshoptSimplifier as S, MeshoptEncoder as E } from 'meshoptimizer';
 import sharp from 'sharp';
 const [cfgFile, src] = process.argv.slice(2), cfg = JSON.parse(fs.readFileSync(cfgFile));
 const rx = (s) => s ? new RegExp(s, 'i') : /$^/;
-const R = { wheel: rx(cfg.wheel), paint: rx(cfg.paint), glass: rx(cfg.glass), tail: rx(cfg.tail), head: rx(cfg.head), skip: rx(cfg.skip) };
+const R = { wheel: rx(cfg.wheel), paint: rx(cfg.paint), glass: rx(cfg.glass), tail: rx(cfg.tail), head: rx(cfg.head), skip: rx(cfg.skip), keep: rx(cfg.keep) };
 await S.ready; await E.ready;
 const doc = await new NodeIO().registerExtensions(ALL_EXTENSIONS).read(src);
 const lin = (c) => c <= .04045 ? c / 12.92 : ((c + .055) / 1.055) ** 2.4;
-const texes = new Map();
-for (const m of doc.getRoot().listMaterials()) { const t = m.getBaseColorTexture(); if (t && !texes.has(t)) texes.set(t, await sharp(t.getImage()).resize(256, 256, { fit: 'fill' }).ensureAlpha().raw().toBuffer()); }
+const texes = new Map(), mats = new Map(); // mats: textured materials that go into the atlas
+const load = async (t) => t && !texes.has(t) && texes.set(t, await sharp(t.getImage()).resize(1024, 1024, { fit: 'fill' }).ensureAlpha().raw().toBuffer());
+for (const m of doc.getRoot().listMaterials()) { await load(m.getBaseColorTexture()); await load(m.getMetallicRoughnessTexture()); }
+const texel = (tex, u, v) => { const w = (a) => Math.min(1023, Math.floor((a - Math.floor(a)) * 1024)); return (w(v) * 1024 + w(u)) * 4; };
 // source axes -> game axes (x forward, y left, z up). cfg.front = direction of the nose in the glTF
 const AX = { '-z': (x, y, z) => [-z, -x, y], '+z': (x, y, z) => [z, x, y], '+x': (x, y, z) => [x, -z, y], '-x': (x, y, z) => [-x, z, y] }[cfg.front || '-z'];
 const parts = [];
@@ -22,35 +25,56 @@ doc.getRoot().listScenes()[0].traverse((node) => {
   const M = node.getWorldMatrix(), flip = node.getWorldMatrix(), det = M[0] * (M[5] * M[10] - M[6] * M[9]) - M[4] * (M[1] * M[10] - M[2] * M[9]) + M[8] * (M[1] * M[6] - M[2] * M[5]);
   for (const p of mesh.listPrimitives()) {
     const mat = p.getMaterial(), mn = mat?.getName() || ''; if (R.skip.test(mn) || R.skip.test(names)) continue;
-    const P = p.getAttribute('POSITION'), UV = p.getAttribute('TEXCOORD_0'), n = P.getCount(), pos = new Float32Array(n * 3), col = new Uint8Array(n * 3), uvs = new Float32Array(n * 2), alpha = new Float32Array(n).fill(1);
-    const f = mat?.getBaseColorFactor() || [1, 1, 1, 1], baseTex = mat?.getBaseColorTexture(), tex = texes.get(baseTex), v = [], uv = [];
+    const P = p.getAttribute('POSITION'), UV = p.getAttribute('TEXCOORD_0'), n = P.getCount(), pos = new Float32Array(n * 3), col = new Uint8Array(n * 3), alpha = new Float32Array(n).fill(1);
+    const f = mat?.getBaseColorFactor() || [1, 1, 1, 1], tex = texes.get(mat?.getBaseColorTexture()), v = [], uv = [];
     for (let i = 0; i < n; i++) {
       P.getElement(i, v); const [x, y, z] = v;
       pos.set(AX(M[0] * x + M[4] * y + M[8] * z + M[12], M[1] * x + M[5] * y + M[9] * z + M[13], M[2] * x + M[6] * y + M[10] * z + M[14]), i * 3);
       let c = [f[0], f[1], f[2]]; alpha[i] = f[3];
-      if (UV) { UV.getElement(i, uv); uvs[i * 2] = uv[0] - Math.floor(uv[0]); uvs[i * 2 + 1] = uv[1] - Math.floor(uv[1]); }
-      if (tex && UV) { const w = (a) => Math.min(255, Math.floor((a - Math.floor(a)) * 256)), o = (w(uv[1]) * 256 + w(uv[0])) * 4; c = c.map((k, j) => k * lin(tex[o + j] / 255)); alpha[i] *= tex[o + 3] / 255; }
+      if (tex && UV) { UV.getElement(i, uv); const o = texel(tex, uv[0], uv[1]); c = c.map((k, j) => k * lin(tex[o + j] / 255)); alpha[i] *= tex[o + 3] / 255; }
       col.set(c.map((k) => Math.round(Math.sqrt(Math.min(1, k)) * 255)), i * 3); // shader squares this back
     }
-    const idx = Uint32Array.from(p.getIndices()?.getArray() || Array.from({ length: n }, (_, i) => i));
+    let idx = Uint32Array.from(p.getIndices()?.getArray() || Array.from({ length: n }, (_, i) => i));
     if (det < 0) for (let i = 0; i < idx.length; i += 3) { const t = idx[i + 1]; idx[i + 1] = idx[i + 2]; idx[i + 2] = t; }
     const lo = [1e9, 1e9, 1e9], hi = [-1e9, -1e9, -1e9]; for (const i of idx) for (let k = 0; k < 3; k++) { lo[k] = Math.min(lo[k], pos[i * 3 + k]); hi[k] = Math.max(hi[k], pos[i * 3 + k]); }
     const glass = R.glass.test(mn) || (mat?.getAlphaMode() === 'BLEND' && f[3] < .9);
-    const isWheel = R.wheel.test(names) || R.wheel.test(mn);
-    const id = (cfg.tex && tex && UV && !glass && !isWheel) ? 14 : R.paint.test(mn) ? 0 : R.tail.test(mn) ? 6 : R.head.test(mn) ? 5 : 12;
-    const seen = new Map(), same = Array.from({ length: n }, (_, i) => { const uk = cfg.tex ? `,${Math.round(uvs[i * 2] * 64)},${Math.round(uvs[i * 2 + 1] * 64)}` : ''; const key = `${pos[i * 3].toFixed(4)},${pos[i * 3 + 1].toFixed(4)},${pos[i * 3 + 2].toFixed(4)},${col[i * 3] >> 4},${col[i * 3 + 1] >> 4},${col[i * 3 + 2] >> 4}${uk}`; if (!seen.has(key)) seen.set(key, i); return seen.get(key); });
+    const id = R.paint.test(mn) ? 0 : R.tail.test(mn) ? 6 : R.head.test(mn) ? 5 : tex && UV ? 14 : 12, textured = id === 14 && !glass;
+    let tuv = null;
+    if (textured) {
+      tuv = new Float32Array(n * 2); for (let i = 0; i < n; i++) tuv.set(UV.getElement(i, []), i * 2);
+      const q = mats.get(mat) || mats.set(mat, { lo: [1e9, 1e9], hi: [-1e9, -1e9] }).get(mat); for (const i of idx) for (let a = 0; a < 2; a++) { q.lo[a] = Math.min(q.lo[a], tuv[i * 2 + a]); q.hi[a] = Math.max(q.hi[a], tuv[i * 2 + a]); }
+    }
+    if (mat?.getAlphaMode() !== 'OPAQUE' && !glass) { const k = []; for (let i = 0; i < idx.length; i += 3) if (alpha[idx[i]] + alpha[idx[i + 1]] + alpha[idx[i + 2]] > 1.2) k.push(idx[i], idx[i + 1], idx[i + 2]); idx = Uint32Array.from(k); } // cut-out decals
+    const seen = new Map(), same = Array.from({ length: n }, (_, i) => { const key = `${textured ? UV.getElement(i, []).map((x) => x.toFixed(3)) : ''},${pos[i * 3].toFixed(4)},${pos[i * 3 + 1].toFixed(4)},${pos[i * 3 + 2].toFixed(4)},${col[i * 3] >> 4},${col[i * 3 + 1] >> 4},${col[i * 3 + 2] >> 4}`; if (!seen.has(key)) seen.set(key, i); return seen.get(key); });
     for (let i = 0; i < idx.length; i++) idx[i] = same[idx[i]];
-    parts.push({ pos, col, uvs, hasTex: !!(tex && UV), baseTex, idx, glass, id, met: mat?.getMetallicFactor() ?? 0, ro: mat?.getRoughnessFactor() ?? .5, lo, hi, mn, wheel: R.wheel.test(names) || R.wheel.test(mn) });
+    parts.push({ pos, col, idx, glass, id, tuv, mat, met: mat?.getMetallicFactor() ?? 0, ro: mat?.getRoughnessFactor() ?? .5, lo, hi, mn, wheel: R.wheel.test(names) || R.wheel.test(mn) });
   }
 });
+// split merged multi-corner wheel meshes into 4 quadrants before single-corner filtering
+const wp = parts.filter((p) => p.wheel);
+if (wp.length) {
+  const centre = (k, l) => (Math.min(...l.map((p) => p.lo[k])) + Math.max(...l.map((p) => p.hi[k]))) / 2;
+  const cx = centre(0, wp), cy = centre(1, parts);
+  for (const p of wp) {
+    const quad = [[], [], [], []];
+    for (let i = 0; i < p.idx.length; i += 3) {
+      const t = p.idx.subarray(i, i + 3);
+      const at = (k) => (p.pos[t[0] * 3 + k] + p.pos[t[1] * 3 + k] + p.pos[t[2] * 3 + k]) / 3;
+      quad[(at(0) > cx ? 0 : 2) + (at(1) > cy ? 0 : 1)].push(...t);
+    }
+    const used = quad.filter((q) => q.length);
+    if (used.length < 2) continue; // already a single wheel
+    parts.splice(parts.indexOf(p), 1, ...used.map((q) => {
+      const lo = [0, 1, 2].map((k) => q.reduce((m, i) => Math.min(m, p.pos[i * 3 + k]), 1e9));
+      const hi = [0, 1, 2].map((k) => q.reduce((m, i) => Math.max(m, p.pos[i * 3 + k]), -1e9));
+      return { ...p, idx: Uint32Array.from(q), pos: p.pos.slice(), lo, hi };
+    }));
+  }
+}
 // wheels = matching parts that are narrow and sit off the centre line
 const all = (k, f) => f(...parts.map((p) => (f === Math.min ? p.lo : p.hi)[k]));
 const W0 = all(1, Math.max) - all(1, Math.min);
-const multiWheel = [];
-for (const p of parts) {
-  const single = p.hi[1] - p.lo[1] < W0 * .25 && Math.abs(p.lo[1] + p.hi[1]) / 2 > W0 * .2;
-  if (p.wheel && !single) { p.wheel = false; p.multiWheel = true; multiWheel.push(p); }
-}
+for (const p of parts) p.wheel &&= p.hi[1] - p.lo[1] < W0 * .25 && Math.abs(p.lo[1] + p.hi[1]) / 2 > W0 * .2;
 const corner = (front, left) => {
   const q = parts.filter((p) => p.wheel && (p.lo[0] + p.hi[0] > 0) === front && (p.lo[1] + p.hi[1] > 0) === left);
   if (!q.length) throw new Error('wheel not found, fix cfg.wheel / cfg.front');
@@ -58,95 +82,20 @@ const corner = (front, left) => {
   return { q, c: [0, 1, 2].map((k) => (t.lo[k] + t.hi[k]) / 2), r: (t.hi[2] - t.lo[2]) / 2 };
 };
 // the origin must sit between the axles before front/rear can be told apart
-const mid = (() => {
-  const src = parts.filter((p) => p.wheel);
-  const pool = src.length ? src : multiWheel;
-  const x = pool.map((p) => (p.lo[0] + p.hi[0]) / 2);
-  return (Math.min(...x) + Math.max(...x)) / 2;
-})();
+const mid = (() => { const x = parts.filter((p) => p.wheel).map((p) => (p.lo[0] + p.hi[0]) / 2); return (Math.min(...x) + Math.max(...x)) / 2; })();
 for (const p of parts) { for (let i = 0; i < p.pos.length; i += 3) p.pos[i] -= mid; p.lo[0] -= mid; p.hi[0] -= mid; }
-const splitQuad = (p, front, left) => {
-  const keep = [], lo = [1e9, 1e9, 1e9], hi = [-1e9, -1e9, -1e9];
-  for (let i = 0; i < p.idx.length; i += 3) {
-    const a = p.idx[i], b = p.idx[i + 1], c = p.idx[i + 2];
-    const cx = (p.pos[a * 3] + p.pos[b * 3] + p.pos[c * 3]) / 3;
-    const cy = (p.pos[a * 3 + 1] + p.pos[b * 3 + 1] + p.pos[c * 3 + 1]) / 3;
-    if ((cx > 0) === front && (cy > 0) === left) {
-      keep.push(a, b, c);
-      for (const v of [a, b, c]) for (let k = 0; k < 3; k++) { const val = p.pos[v * 3 + k]; if (val < lo[k]) lo[k] = val; if (val > hi[k]) hi[k] = val; }
-    }
-  }
-  if (!keep.length) return null;
-  const q = { ...p, idx: Uint32Array.from(keep), lo, hi, wheel: true, multiWheel: false };
-  delete q.map;
-  return q;
-};
-if (!parts.some((p) => p.wheel) && multiWheel.length) {
-  for (const p of multiWheel) {
-    for (const [f, l] of [[true, true], [true, false], [false, true], [false, false]]) {
-      const q = splitQuad(p, f, l);
-      if (q) parts.push(q);
-    }
-  }
-}
 const F = corner(true, true), B = corner(false, true), k = (cfg.wheelbase ?? 44) / (F.c[0] - B.c[0]);
 const dz = F.r - F.c[2]; // tyre bottom on the ground
-// multi-corner wheel meshes: exclude from body, split front-left quadrant triangles into F.q with safety bounds check
-for (const p of multiWheel) {
-  const fl = splitQuad(p, true, true);
-  if (fl && !F.q.some((x) => x.idx.length === fl.idx.length && x.mn === fl.mn)) {
-    const keep = [];
-    for (let i = 0; i < fl.idx.length; i += 3) {
-      const a = fl.idx[i], b = fl.idx[i + 1], c = fl.idx[i + 2];
-      const cx = (fl.pos[a * 3] + fl.pos[b * 3] + fl.pos[c * 3]) / 3;
-      const cz = (fl.pos[a * 3 + 2] + fl.pos[b * 3 + 2] + fl.pos[c * 3 + 2]) / 3;
-      if (Math.hypot(cx - F.c[0], cz - F.c[2]) <= F.r * 1.15) keep.push(a, b, c);
-    }
-    if (keep.length) { fl.idx = Uint32Array.from(keep); F.q.push(fl); }
-  }
-}
-// spatial wheel-cylinder capture: carve fused rims out of static body into wheel_<id>
-if (cfg.wheelCapture) {
-  const corners = [
-    { c: F.c, r: F.r, w: Math.max(F.r * 0.85, ...F.q.map((p) => p.hi[1] - p.lo[1])), fl: true },
-    { c: [F.c[0], -F.c[1], F.c[2]], r: F.r, w: Math.max(F.r * 0.85, ...F.q.map((p) => p.hi[1] - p.lo[1])), fl: false },
-    { c: B.c, r: B.r, w: Math.max(B.r * 0.85, ...B.q.map((p) => p.hi[1] - p.lo[1])), fl: false },
-    { c: [B.c[0], -B.c[1], B.c[2]], r: B.r, w: Math.max(B.r * 0.85, ...B.q.map((p) => p.hi[1] - p.lo[1])), fl: false },
-  ];
-  let capturedTris = 0;
-  for (const p of parts) {
-    if (p.wheel || p.multiWheel || p.glass) continue;
-    const bodyKeep = [], rimFL = [];
-    for (let i = 0; i < p.idx.length; i += 3) {
-      const a = p.idx[i], b = p.idx[i + 1], c = p.idx[i + 2];
-      let hit = null;
-      for (const cn of corners) {
-        let allIn = true;
-        for (const v of [a, b, c]) {
-          const vx = p.pos[v * 3], vy = p.pos[v * 3 + 1], vz = p.pos[v * 3 + 2];
-          if (Math.hypot(vx - cn.c[0], vz - cn.c[2]) > cn.r * 1.02 || Math.abs(vy - cn.c[1]) > cn.w * 0.80) { allIn = false; break; }
-        }
-        if (allIn) { hit = cn; break; }
-      }
-      if (hit) { capturedTris++; if (hit.fl) rimFL.push(a, b, c); }
-      else bodyKeep.push(a, b, c);
-    }
-    if (bodyKeep.length !== p.idx.length) {
-      p.idx = Uint32Array.from(bodyKeep);
-      if (rimFL.length) F.q.push({ ...p, idx: Uint32Array.from(rimFL), wheel: true, multiWheel: false });
-    }
-  }
-  console.log(`wheelCapture: moved ${capturedTris} rim triangles from static body into wheel_${cfg.id}`);
-}
 function build(list, move, scale, budget, glassSplit) {
   const total = list.reduce((s, p) => s + p.idx.length, 0), V = [], I = { io: [], ig: [], i1: [] };
   for (const p of list) {
     const g = glassSplit && p.glass;
-    const lod = (frac) => { if (frac >= 1) return p.idx; const want = Math.min(p.idx.length, Math.max(3, Math.floor(p.idx.length * frac / 3) * 3)); return S.simplify(p.idx, p.pos, 3, want, .005)[0]; };
-    for (const [key, ids] of g ? [['ig', p.idx]] : [['io', p.idx], ['i1', lod(budget * .45 / total)]]) {
+    const lod = (frac) => { const want = Math.min(p.idx.length, Math.max(3, Math.floor(p.idx.length * frac / 3) * 3)), a = p.tuv ? S.simplifyWithAttributes(p.idx, p.pos, 3, p.tuv, 2, [.5, .5], null, want, .03, ['Prune'])[0] : S.simplify(p.idx, p.pos, 3, want, .03, ['Prune'])[0]; return !p.tuv && a.length > want * 1.6 && a.length > 3000 ? S.simplifySloppy(a, p.pos, 3, null, want, .02)[0] : a; };
+    if (!p.idx.length) continue;
+    for (const [key, ids] of g ? [['ig', lod(budget * 3 / total)]] : [['io', lod(budget * 3 / total)], ['i1', lod(budget * .45 / total)]]) {
       const map = (p.map ||= new Map());
       for (const i of ids) {
-        if (!map.has(i)) { map.set(i, V.length); V.push({ p: [0, 1, 2].map((a) => (p.pos[i * 3 + a] + move[a]) * scale), c: p.col.subarray(i * 3, i * 3 + 3), u: p.uvs ? [p.uvs[i * 2], p.uvs[i * 2 + 1]] : [0, 0], s: p, n: [0, 0, 0] }); }
+        if (!map.has(i)) { map.set(i, V.length); V.push({ p: [0, 1, 2].map((a) => (p.pos[i * 3 + a] + move[a]) * scale), c: p.col.subarray(i * 3, i * 3 + 3), t: p.tuv?.subarray(i * 2, i * 2 + 2), s: p, n: [0, 0, 0] }); }
         I[key].push(map.get(i));
       }
     }
@@ -159,6 +108,20 @@ function build(list, move, scale, budget, glassSplit) {
   }
   return { V, I };
 }
+const N = Math.max(1, Math.ceil(Math.sqrt(mats.size))), AT = 4096, T = Math.floor(AT / N), PAD = 4;
+const atlasA = Buffer.alloc(AT * AT * 3), atlasM = Buffer.alloc(AT * AT * 3);
+[...mats].forEach(([mat, q], i) => {
+  q.x = (i % N) * T; q.y = Math.floor(i / N) * T; q.sz = [0, 1].map((a) => Math.max(1e-6, q.hi[a] - q.lo[a]));
+  const base = texes.get(mat.getBaseColorTexture()), mr = texes.get(mat.getMetallicRoughnessTexture()), f = mat.getBaseColorFactor(), met = mat.getMetallicFactor(), ro = mat.getRoughnessFactor();
+  const srgb = (c) => Math.round(255 * (c <= .0031308 ? c * 12.92 : 1.055 * c ** (1 / 2.4) - .055));
+  for (let y = 0; y < T; y++) for (let x = 0; x < T; x++) {
+    const u = q.lo[0] + (x + .5 - PAD) / (T - 2 * PAD) * q.sz[0], v = q.lo[1] + (y + .5 - PAD) / (T - 2 * PAD) * q.sz[1], o = texel(null, u, v), d = ((q.y + y) * AT + q.x + x) * 3;
+    for (let c = 0; c < 3; c++) atlasA[d + c] = srgb(lin(base[o + c] / 255) * f[c]);
+    atlasM[d + 1] = Math.round((mr ? mr[o + 1] / 255 : 1) * ro * 255); atlasM[d + 2] = Math.round((mr ? mr[o + 2] / 255 : 1) * met * 255);
+  }
+});
+// shader reads vUv = (aUv - .25) * 4
+const atlasUv = (v, a) => { const q = mats.get(v.s.mat), t = ((a ? q.y : q.x) + PAD + (v.t[a] - q.lo[a]) / q.sz[a] * (T - 2 * PAD)) / AT; return Math.round((t / 4 + .25) * 65535); };
 const chunks = []; let off = 0;
 const put = (b) => { chunks.push(b); const r = [off, b.length]; off += b.length; return r; };
 function pack({ V, I }, kind) {
@@ -169,49 +132,35 @@ function pack({ V, I }, kind) {
     let [x, y, z] = v.n; const l = Math.abs(x) + Math.abs(y) + Math.abs(z) || 1; x /= l; y /= l; z /= l;
     if (z < 0) [x, y] = [(1 - Math.abs(y)) * (x >= 0 ? 1 : -1), (1 - Math.abs(x)) * (y >= 0 ? 1 : -1)];
     nor[i * 2] = Math.round(x * 32767); nor[i * 2 + 1] = Math.round(y * 32767);
-    if (cfg.tex && v.u) { uv[i * 2] = Math.round(((v.u[0] * 0.25) + 0.25) * 65535); uv[i * 2 + 1] = Math.round(((v.u[1] * 0.25) + 0.25) * 65535); }
-    col.set([...v.c, v.s.id], i * 4); mr.set([255, Math.round(v.s.met * 255), Math.round(Math.max(.09, v.s.ro) * 255), 0], i * 4);
+    col.set([...v.c, v.s.id], i * 4); if (v.t) uv.set([atlasUv(v, 0), atlasUv(v, 1)], i * 2); mr.set([255, Math.round(v.s.met * 255), Math.round(Math.max(.09, v.s.ro) * 255), 0], i * 4);
   });
   const vb = (a, st) => put(E.encodeVertexBuffer(new Uint8Array(a.buffer), n, st));
   const ib = (ids) => ids.length ? [put(E.encodeIndexBuffer(new Uint8Array(Uint32Array.from(ids).buffer), ids.length, 4)), ids.length] : null;
   return { vn: n, o, s, kind, p: vb(pos, 8), n: vb(nor, 4), u: vb(uv, 4), c: vb(col, 4), m: vb(mr, 4), io: ib(I.io), ig: ib(I.ig), i1: ib(I.i1) };
 }
-const uniqTex = cfg.tex ? [...new Set(parts.map((p) => p.baseTex).filter(Boolean))] : [];
-const tCols = Math.max(1, Math.ceil(Math.sqrt(uniqTex.length))), tRows = Math.max(1, Math.ceil(uniqTex.length / tCols));
-const texIndex = new Map(uniqTex.map((t, i) => [t, i]));
-if (cfg.tex && uniqTex.length) {
-  for (const p of parts) {
-    const ti = texIndex.get(p.baseTex);
-    if (ti === undefined || !p.uvs) continue;
-    const cx = (ti % tCols), cy = Math.floor(ti / tCols);
-    for (let i = 0; i < p.uvs.length; i += 2) {
-      p.uvs[i] = (cx + p.uvs[i]) / tCols;
-      p.uvs[i + 1] = (cy + p.uvs[i + 1]) / tRows;
-    }
+const corners = [true, false].flatMap((fr) => [true, false].map((l) => ({ ...corner(fr, l), fr, l })));
+let moved = 0;
+for (const p of parts.filter((p) => !p.wheel && !R.keep.test(p.mn))) {
+  const rest = [], got = corners.map(() => []);
+  for (let i = 0; i < p.idx.length; i += 3) {
+    const t = [p.idx[i], p.idx[i + 1], p.idx[i + 2]];
+    const c = corners.findIndex((w) => { const ty = w.q.reduce((a, b) => (b.hi[2] - b.lo[2] > a.hi[2] - a.lo[2] ? b : a)), half = (ty.hi[1] - ty.lo[1]) / 2 * 1.03; return t.every((v) => Math.hypot(p.pos[v * 3] - w.c[0], p.pos[v * 3 + 2] - w.c[2]) < w.r * 1.005 && Math.abs(p.pos[v * 3 + 1] - w.c[1]) < half); });
+    (c < 0 ? rest : got[c]).push(...t);
   }
+  p.idx = Uint32Array.from(rest);
+  got.forEach((g, c) => { moved += g.length / 3; if (g.length && corners[c].fr && corners[c].l) { const q = { ...p, idx: Uint32Array.from(g), wheel: true }; parts.push(q); F.q.push(q); } });
 }
-const body = build(parts.filter((p) => !p.wheel && !p.multiWheel), [0, 0, dz], k, cfg.tris ?? 90000, true);
+console.log('static triangles moved out of the body:', moved);
+const body = build(parts.filter((p) => !p.wheel), [0, 0, dz], k, cfg.tris ?? 90000, true);
 for (const p of parts) delete p.map;
 const wk = 5.6 / F.r; // the game's wheels have radius 5.6
 const wheel = build(F.q, F.c.map((x) => -x), wk, cfg.wheelTris ?? 9000, false);
 const meta = { [cfg.id]: pack(body, 'sheet'), ['wheel_' + cfg.id]: pack(wheel, 'wheel') };
 const out = new URL('../assets/cars/x/', import.meta.url); fs.mkdirSync(out, { recursive: true });
-if (cfg.tex) {
-  const uniq = uniqTex;
-  const tile = uniq.length <= 1 ? 2048 : Math.max(256, Math.floor(2048 / Math.ceil(Math.sqrt(uniq.length))));
-  const cols = tCols, rows = tRows;
-  const composites = [];
-  for (let i = 0; i < uniq.length; i++) {
-    const buf = await sharp(uniq[i].getImage()).resize(tile, tile, { fit: 'fill' }).ensureAlpha().png().toBuffer();
-    composites.push({ input: buf, left: (i % cols) * tile, top: Math.floor(i / cols) * tile });
-  }
-  const W = cols * tile, H = rows * tile;
-  if (composites.length) await sharp({ create: { width: W, height: H, channels: 4, background: { r: 128, g: 128, b: 128, alpha: 1 } } }).composite(composites).webp({ quality: 95 }).toFile(new URL(cfg.id + '_a.webp', out).pathname.replace(/^\/([A-Za-z]:)/, '$1'));
-  await sharp({ create: { width: 64, height: 64, channels: 4, background: { r: 0, g: 0, b: 0, alpha: 1 } } }).webp({ quality: 80 }).toFile(new URL(cfg.id + '_m.webp', out).pathname.replace(/^\/([A-Za-z]:)/, '$1'));
-  console.log(`tex atlas: ${uniq.length} texture(s) -> ${cfg.id}_a.webp (${W}x${H})`);
-}
 fs.writeFileSync(new URL(cfg.id + '.json', out), JSON.stringify(meta));
 fs.writeFileSync(new URL(cfg.id + '.bin', out), Buffer.concat(chunks));
 const r = (x) => +x.toFixed(2);
+for (const [name, data] of [['a', atlasA], ['m', atlasM]]) await sharp(data, { raw: { width: AT, height: AT, channels: 3 } }).webp({ quality: 90 }).toFile(fileURLToPath(new URL(`${cfg.id}_${name}.webp`, out)));
+console.log('textured materials', mats.size, 'tile', T);
 console.log('spec numbers:', { ax: r(F.c[0] * k), rx: r(B.c[0] * k), R: r(F.r * k), Rr: r(B.r * k), ty: r(Math.abs(F.c[1]) * k), tr: r(Math.abs(B.c[1]) * k), h: r((all(2, Math.max) + dz) * k), len: r((all(0, Math.max) - all(0, Math.min)) * k / 2), wid: r(W0 * k / 2), ws: r(1) });
 console.log('bytes', off, 'body verts', body.V.length, 'tris', body.I.io.length / 3, 'glass', body.I.ig.length / 3, 'wheel tris', wheel.I.io.length / 3);

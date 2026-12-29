@@ -1,12 +1,12 @@
 {
   "id": "hudson",
-  "front": "-z",
+  "front": "+z",
   "wheelbase": 44,
-  "wheel": "wheel_(lf|lr|rf|rr)",
-  "paint": "paint|body",
-  "glass": "glass|window|windshield",
-  "head": "headlight|lamp",
-  "tail": "taillight|brake",
+  "wheel": "^Material\\.020$",
+  "paint": "none_match",
+  "glass": "none_match",
+  "head": "none_match",
+  "tail": "none_match",
   "skip": "shadow|plane|ground",
   "tris": 70000
 }

@@ -111,7 +111,7 @@ export class CarKit {
       const mk = (q) => { if (!q) return null; const g = new THREE.BufferGeometry(); for (const a in A) g.setAttribute(a, A[a]); g.setIndex(I.get(q)); g.boundingSphere = new THREE.Sphere(new V3(0, .1, 0), k.startsWith('wheel') ? .3 : .55); return g; }; this.geo[k] = { o: mk(m.io), g: mk(m.ig), f: mk(m.i1), q: new THREE.Vector4(...m.o, m.s) }; }
     const load = async (f, srgb) => { const b = await createImageBitmap(await (await fetch(base + f)).blob(), { premultiplyAlpha: 'none', colorSpaceConversion: 'none' }); const t = new THREE.Texture(b); t.flipY = false; t.premultiplyAlpha = false; t.colorSpace = srgb ? THREE.SRGBColorSpace : THREE.NoColorSpace; t.anisotropy = 8; t.generateMipmaps = true; t.minFilter = THREE.LinearMipmapLinearFilter; t.needsUpdate = true; this.e.r.initTexture(t); return t; };
     await Promise.all(CARS.filter(c => c.id !== 'concept' && !c.ext).map(c => c.id).flatMap(k => [load(k + '_a.webp', true).then(t => this.tex[k + 'a'] = t), load(k + '_m.webp', false).then(t => this.tex[k + 'm'] = t)]));
-    await Promise.all(CARS.filter(c => c.ext && c.tex).map(c => c.id).flatMap(k => [load('x/' + k + '_a.webp', true).then(t => this.tex[k + 'a'] = t).catch(() => null), load('x/' + k + '_m.webp', false).then(t => this.tex[k + 'm'] = t).catch(() => null)]));
+    await Promise.all(CARS.filter(c => c.ext).map(c => c.id).flatMap(k => [load('x/' + k + '_a.webp', true).then(t => this.tex[k + 'a'] = t).catch(() => null), load('x/' + k + '_m.webp', false).then(t => this.tex[k + 'm'] = t).catch(() => null)]));
   }
   make(id, paint = 0) { return new Car(this, CARS.find(c => c.id === id), paint); }
 }
@@ -130,7 +130,7 @@ export class Car {
   mode(k) { const far = k !== 'main' || this.far; for (const q of this.meshes) { q.m.material = q[k]; q.m.geometry = far ? q.g1 : q.g0; } }
   // follow a physics body, blended between its last two steps
   follow(v, a, cam) {
-    const l = (i) => v.p1[i] + (v.p[i] - v.p1[i]) * a; this.root.position.set(l(0), l(1), l(2)); this.root.quaternion.copy(v.q1).slerp(this._q.copy(v.q), a); this.U.uBrake.value = v.in.brake > .05 && v.speed > .5 ? 1 : 0; this.U.uHead.value = 0;
+    const l = (i) => v.p1[i] + (v.p[i] - v.p1[i]) * a; this.root.position.set(l(0), l(1), l(2)); this.root.quaternion.copy(v.q1).slerp(this._q.copy(v.q), a); this.U.uBrake.value = v.in.brake > .05 && v.speed > .5 ? 1 : 0; this.U.uHead.value = v.engOff ? 0 : 1;
     { const S = this.sway ||= { p: 0, r: 0, y: 0, vp: 0, vr: 0, t: 0 }, now = v.W.time, dt = Math.min(.05, Math.max(0, now - S.t)), f = this.spec.soft ?? 1; S.t = now; const lim = (x, m) => m * Math.tanh(x / m), tp = lim(v.ax * .0017 * f, .040), tr = lim(-v.ay * .00195 * f, .062); for (let i = 0, n = Math.max(1, Math.ceil(dt / .009)); i < n; i++) { const h = dt / n; S.vp += ((tp - S.p) * 330 - S.vp * 21) * h; S.p += S.vp * h; S.vr += ((tr - S.r) * 260 - S.vr * 18) * h; S.r += S.vr * h; } this.body.rotation.set(S.r, 0, S.p); this.body.position.y = -Math.abs(S.r) * .035; } // the body leans on its springs
     this.wheels.forEach((w, i) => { const h = v.wh[i], y = Math.min(w.y0 + .05, Math.max(w.y0 - .032, .16 - h.d + w.R)); w.y = w.y === undefined ? y : w.y + (y - w.y) * .6; w.steer.position.y = w.y; w.steer.rotation.y = w.front ? -v.steer : 0; this.spin(w, h.ang); }); this.sync(); this.far = cam && this.pos.distanceToSquared(cam) > 60;
   }

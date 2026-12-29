@@ -50,20 +50,150 @@ export class Motor {
     }
     this.samples.set(carId, null); return null;
   }
+  async loadStart(carId) {
+    if (this.starts?.has(carId)) return this.starts.get(carId);
+    this.starts ||= new Map();
+    for (const ext of ['mp3', 'wav', 'ogg']) {
+      try {
+        const r = await fetch(`assets/audio/${carId}_start.${ext}`);
+        if (!r.ok) continue;
+        const b = await this.c.decodeAudioData(await r.arrayBuffer());
+        this.starts.set(carId, b); return b;
+      } catch {}
+    }
+    this.starts.set(carId, null); return null;
+  }
+  async loadPack(carId) {
+    if (this.packs?.has(carId)) return this.packs.get(carId);
+    this.packs ||= new Map();
+    const base = `assets/audio/${carId}_pack`;
+    const get = async (p) => { try { const r = await fetch(`${base}/${p}`); return r.ok ? await this.c.decodeAudioData(await r.arrayBuffer()) : null; } catch { return null; } };
+    const [idle, low, mid, high, decelLoop, ign, launch, s12, s23, s34, downBlip, pops, shut] = await Promise.all([
+      get('loops/engine_idle_loop.wav'),
+      get('loops/engine_rpm_low_loop.wav'),
+      get('loops/engine_rpm_mid_loop.wav'),
+      get('loops/engine_rpm_high_loop.wav'),
+      get('loops/engine_decel_loop.wav'),
+      get('oneshots/engine_start.wav'),
+      get('oneshots/engine_launch.wav'),
+      get('oneshots/gear_shift_1_to_2.wav'),
+      get('oneshots/gear_shift_2_to_3.wav'),
+      get('oneshots/gear_shift_3_to_4.wav'),
+      get('oneshots/downshift_blip.wav'),
+      get('oneshots/15_crackle_pops.wav'),
+      get('oneshots/engine_stop.wav'),
+    ]);
+    const pack = (idle || low || mid || high) ? { loops: [idle, low, mid, high], decelLoop, ign, launch, upshifts: [s12, s23, s34], downBlip, pops, shut } : null;
+    this.packs.set(carId, pack);
+    return pack;
+  }
+  async playOne(buf, gain = 1.6) {
+    if (!buf || !this.c) return;
+    const s = this.c.createBufferSource(), g = this.c.createGain();
+    s.buffer = buf; g.gain.value = gain;
+    s.connect(g); g.connect(this.out);
+    s.start(0);
+    return s;
+  }
+  async playStart(carId) {
+    const pk = this.packs?.get(carId) || await this.loadPack(carId);
+    if (pk?.ign) {
+      this.startEnd = this.c.currentTime + Math.min(2.2, Math.max(0.4, pk.ign.duration * 0.85));
+      this.startSrc = await this.playOne(pk.ign, 1.85);
+      return true;
+    }
+    const b = await this.loadStart(carId);
+    if (!b || !this.c) return false;
+    const s = this.c.createBufferSource(), g = this.c.createGain();
+    s.buffer = b; g.gain.value = 1.65;
+    s.connect(g); g.connect(this.out);
+    s.start(0);
+    this.startEnd = this.c.currentTime + Math.min(2.2, Math.max(0.5, b.duration * 0.45));
+    this.startSrc = s;
+    return true;
+  }
+  async playStop(carId) {
+    const pk = this.packs?.get(carId);
+    if (pk?.shut) await this.playOne(pk.shut, 1.5);
+  }
   // builds the loops one at a time between frames, so nothing stutters
   async use(spec, rivals = []) {
-    this.stop(); const id = this.id = Symbol(), E = spec.engine, c = this.c, f = c.createBiquadFilter(), g = c.createGain(); f.type = 'lowpass'; f.frequency.value = 2000; f.Q.value = .4; g.gain.value = 0; f.connect(g); g.connect(this.out); const V = { E, f, g, b: [], kind: E.kind, raw: null }; const rest = () => new Promise(r => setTimeout(r, 4));
-    const smp = spec.ext ? await this.loadSample(spec.id) : null;
+    this.stop(); const id = this.id = Symbol(), E = spec.engine, c = this.c, f = c.createBiquadFilter(), g = c.createGain(); f.type = 'lowpass'; f.frequency.value = 2000; f.Q.value = .4; g.gain.value = 0; f.connect(g); g.connect(this.out); const V = { E, f, g, b: [], kind: E.kind, raw: null, pack: null, id: spec.id }; const rest = () => new Promise(r => setTimeout(r, 4));
+    const pk = spec.ext ? await this.loadPack(spec.id) : null;
     if (this.id !== id) return;
-    if (smp) { const s = this.src(smp, f); s.g.gain.value = 1; V.raw = s; this.v = V; }
-    else { for (const k of [2, 1, 3, 0, 4, 5]) for (const l of [1, 0]) { await rest(); if (this.id !== id) return; const rpm = BANDS[k] * E.red, s = this.src(this.buf(E.kind, rpm, l), f); s.rpm = rpm; (V.b[k] ||= [])[l] = s; this.v = V; } }
+    if (pk) {
+      V.pack = pk.loops.map((buf, i) => { if (!buf) return null; const s = this.src(buf, f); s.g.gain.value = i === 0 ? 1 : 0; return s; });
+      V.decel = pk.decelLoop ? this.src(pk.decelLoop, f) : null;
+      if (V.decel) V.decel.g.gain.value = 0;
+      this.v = V;
+    } else {
+      const smp = spec.ext ? await this.loadSample(spec.id) : null;
+      if (this.id !== id) return;
+      if (smp) { this.loadStart(spec.id); const s = this.src(smp, f); s.g.gain.value = 1; V.raw = s; this.v = V; }
+      else { for (const k of [2, 1, 3, 0, 4, 5]) for (const l of [1, 0]) { await rest(); if (this.id !== id) return; const rpm = BANDS[k] * E.red, s = this.src(this.buf(E.kind, rpm, l), f); s.rpm = rpm; (V.b[k] ||= [])[l] = s; this.v = V; } }
+    }
     for (const r of rivals) { await rest(); if (this.id !== id) return; const e = r.spec.engine, p = c.createStereoPanner(), q = c.createBiquadFilter(); q.type = 'lowpass'; q.frequency.value = 1500; q.connect(p); p.connect(this.out); const s = this.src(this.buf(e.kind, .58 * e.red, 1), q); this.rv.push({ r, e, p, q, s, rpm: .58 * e.red }); }
   }
-  stop() { this.id = null; const t = this.c.currentTime + .15; for (const x of [...(this.v?.b.flat() || []), ...(this.v?.raw ? [this.v.raw] : []), ...this.rv.map(q => q.s)]) { x.g.gain.setTargetAtTime(0, this.c.currentTime, .03); x.s.stop(t + .1); } this.v = null; this.rv = []; }
+  stop() { this.id = null; const t = this.c.currentTime + .15; for (const x of [...(this.v?.b.flat() || []), ...(this.v?.raw ? [this.v.raw] : []), ...(this.v?.pack ? this.v.pack.filter(Boolean) : []), ...(this.v?.decel ? [this.v.decel] : []), ...this.rv.map(q => q.s)]) { x.g.gain.setTargetAtTime(0, this.c.currentTime, .03); x.s.stop(t + .1); } this.v = null; this.rv = []; }
   hush() { const t = this.c.currentTime; this.v?.g.gain.setTargetAtTime(0, t, .06); for (const q of this.rv) q.s.g.gain.setTargetAtTime(0, t, .06); }
   run(car, dt, near = 1) {
     const V = this.v, t = this.c.currentTime; if (!V) return; const E = V.E, T = TYPES[V.kind], rev = Math.max(.05, car.rev), rpm = rev * E.red; this.on += ((car.load || 0) - this.on) * Math.min(1, dt * 14); const on = this.on;
-    if (V.raw) { V.raw.s.playbackRate.setTargetAtTime(Math.min(2.4, Math.max(.42, .48 + rev * 1.45)), t, .016); V.raw.g.gain.setTargetAtTime(1, t, .02); }
+    if (V.pack) {
+      const pk = this.packs?.get(V.id);
+      const starting = this.startEnd && t < this.startEnd;
+      const sp = Math.abs(car.speed || 0), thr = car.in?.throttle || 0;
+      const coast = !starting && thr < .15 && sp > 2.2 && V.decel;
+      const pts = [.14, .36, .62, .90];
+      let i = 0; while (i < pts.length - 2 && rev > pts[i + 1]) i++;
+      const w = Math.min(1, Math.max(0, (rev - pts[i]) / (pts[i + 1] - pts[i])));
+      V.pack.forEach((s, k) => {
+        if (!s) return;
+        const a = k === i ? Math.cos(w * 1.5708) : k === i + 1 ? Math.sin(w * 1.5708) : 0;
+        const rate = Math.min(1.18, Math.max(.86, .92 + (rev / pts[k] - 1) * .24));
+        const gTarget = starting ? a * .25 : coast ? a * .18 : a;
+        s.g.gain.setTargetAtTime(gTarget, t, .04);
+        if (a > 0.01) s.s.playbackRate.setTargetAtTime(rate, t, .03);
+      });
+      if (V.decel) {
+        V.decel.g.gain.setTargetAtTime(coast ? 1.0 : 0, t, .06);
+        V.decel.s.playbackRate.setTargetAtTime(Math.min(1.22, Math.max(.78, .85 + rev * .35)), t, .04);
+      }
+      // --- exact gear-based oneshots ---
+      const cd = (k, wait) => { const last = this[k] || 0; if (t > last) { this[k] = t + wait; return true; } return false; };
+      if (pk && !starting) {
+        // hard launch from standstill
+        if (thr > .5 && (this.prevSp || 0) < 1.0 && sp >= .35 && pk.launch && cd('_cdLaunch', 2.2)) this.playOne(pk.launch, 1.55);
+        // exact auto gear upshift / downshift detection
+        const gNow = car.gear | 0;
+        if (this._lastGear !== undefined && gNow !== this._lastGear) {
+          if (gNow > this._lastGear && cd('_cdSh', .35)) {
+            const clip = pk.upshifts[Math.min(pk.upshifts.length - 1, Math.max(0, this._lastGear))];
+            if (clip) this.playOne(clip, 1.6);
+          } else if (gNow < this._lastGear && sp > 2.0 && pk.downBlip && cd('_cdDn', .45)) {
+            this.playOne(pk.downBlip, 1.5);
+          }
+        }
+        this._lastGear = gNow;
+      }
+      // lift-off exhaust crackle & pops (real 15_crackle_pops.wav from mcqueen_sounds.zip)
+      if (pk?.pops && !starting && this.was > .55 && on < .30 && rev > .45 && cd('_cdPop', 1.5)) {
+        this.playOne(pk.pops, 1.55);
+      }
+      this.prevSp = sp;
+      this.was = Math.max(this.was * (1 - dt * 3), on);
+      V.f.frequency.setTargetAtTime(18000, t, .04);
+      V.g.gain.setTargetAtTime(near * (1.05 + .5 * rev + .45 * on) * (car.boosting ? 1.2 : 1), t, .03);
+      return;
+    }
+    if (V.raw) {
+      const starting = this.startEnd && t < this.startEnd;
+      const rate = Math.min(2.2, Math.max(.65, .70 + rev * 1.15));
+      V.raw.s.playbackRate.setTargetAtTime(rate, t, .02);
+      V.raw.g.gain.setTargetAtTime(starting ? .55 : 1.15, t, .05);
+      V.f.frequency.setTargetAtTime(18000, t, .04);
+      V.g.gain.setTargetAtTime(near * (1.05 + .65 * rev + .55 * on) * (car.boosting ? 1.25 : 1), t, .02);
+      return;
+    }
     else { let i = 0; while (i < BANDS.length - 2 && rev > BANDS[i + 1]) i++; const w = Math.min(1, Math.max(0, (rev - BANDS[i]) / (BANDS[i + 1] - BANDS[i]))); V.b.forEach((p, k) => { const a = k === i ? Math.cos(w * 1.5708) : k === i + 1 ? Math.sin(w * 1.5708) : 0; for (const l of [0, 1]) { const s = p[l]; if (!s) continue; s.g.gain.setTargetAtTime(a * (l ? Math.sqrt(on) : Math.sqrt(1 - on)), t, .018); if (a > 0) s.s.playbackRate.setTargetAtTime(Math.min(3, Math.max(.2, rpm / s.rpm)), t, .014); } }); }
     V.f.frequency.setTargetAtTime((V.kind === 'ev' ? 2200 : 900) + 6200 * on * rev + 1800 * rev + (car.boosting ? 1500 : 0), t, .04); V.g.gain.setTargetAtTime(T.gain * near * (.085 + .150 * rev + .165 * on * (.4 + .6 * rev)) * (car.boosting ? 1.2 : 1), t, .03);
     if (T.pops && this.was > .7 && on < .45 && rev > .55 && t > (this.pt || 0)) { this.pt = t + .8; const n = Math.round(T.pops * (1 + Math.random() * 4)); let a = t + .05; for (let k = 0; k < n; k++) { a += .035 + Math.random() * .11; this.pop?.(a, .05 + Math.random() * .07); } } this.was = Math.max(this.was * (1 - dt * 3), on);
