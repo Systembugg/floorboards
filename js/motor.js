@@ -190,8 +190,45 @@ export class Motor {
     }
     for (const r of rivals) { await rest(); if (this.id !== id) return; const e = r.spec.engine, p = c.createStereoPanner(), q = c.createBiquadFilter(); q.type = 'lowpass'; q.frequency.value = 1500; q.connect(p); p.connect(this.out); let buf = null, baseRpm = .58 * e.red, isMcq = false; if (r.spec.id === 'mcqueen') { const mp = await this.loadPack('mcqueen'); const mid = mp?.onLoops?.find(x => x.rpm >= 4000) || mp?.onLoops?.[0]; if (mid) { buf = mid.buf; baseRpm = mid.rpm; isMcq = true; } } const s = this.src(buf || this.buf(e.kind, baseRpm, 1), q); this.rv.push({ r, e, p, q, s, rpm: baseRpm, revS: .2, isMcq }); }
   }
-  stop() { this.id = null; this._lastGear = undefined; this._shiftCut = 0; this._rpmS = 0; this._loadS = 0; const t = this.c.currentTime + .15; for (const x of [...(this.v?.b.flat() || []), ...(this.v?.raw ? [this.v.raw] : []), ...(this.v?.pack ? this.v.pack.filter(Boolean) : []), ...(this.v?.decel ? [this.v.decel] : []), ...(this.v?.idle ? [this.v.idle] : []), ...(this.v?.on || []), ...(this.v?.off || []), ...this.rv.map(q => q.s)]) { x.g.gain.setTargetAtTime(0, this.c.currentTime, .03); x.s.stop(t + .1); } this.v = null; this.rv = []; }
+  stop() { this.id = null; this.stopPops(); this.arm = false; this._lastGear = undefined; this._shiftCut = 0; this._rpmS = 0; this._loadS = 0; const t = this.c.currentTime + .15; for (const x of [...(this.v?.b.flat() || []), ...(this.v?.raw ? [this.v.raw] : []), ...(this.v?.pack ? this.v.pack.filter(Boolean) : []), ...(this.v?.decel ? [this.v.decel] : []), ...(this.v?.idle ? [this.v.idle] : []), ...(this.v?.on || []), ...(this.v?.off || []), ...this.rv.map(q => q.s)]) { x.g.gain.setTargetAtTime(0, this.c.currentTime, .03); x.s.stop(t + .1); } this.v = null; this.rv = []; }
+  popBufs() {
+    if (this._popBufs) return this._popBufs;
+    const c = this.c, sr = c.sampleRate;
+    const mk = (dur, fc, decay) => {
+      const n = Math.round(dur * sr), b = c.createBuffer(1, n, sr), d = b.getChannelData(0);
+      let lp = 0, hp = 0, px = 0;
+      const k = 1 - Math.exp(-6.2832 * fc / sr), hk = Math.exp(-6.2832 * 180 / sr);
+      for (let i = 0; i < n; i++) {
+        const u = i / n;
+        const env = (u < .03 ? u / .03 : Math.exp(-(u - .03) * decay));
+        const raw = (Math.random() * 2 - 1) * env;
+        lp += (raw - lp) * k;
+        hp = hk * (hp + lp - px); px = lp;
+        d[i] = Math.tanh(hp * 2.8) * .85;
+      }
+      return b;
+    };
+    this._popBufs = [mk(.075, 1100, 14), mk(.095, 780, 11), mk(.06, 1550, 16)];
+    return this._popBufs;
+  }
+  burst(bufs, gain = .78, delay = 0) {
+    this.stopPops();
+    if (!bufs?.length) return;
+    const c = this.c;
+    const s = c.createBufferSource(), g = c.createGain();
+    s.buffer = bufs[Math.floor(Math.random() * bufs.length)];
+    s.playbackRate.value = 1; // keep exact original sound
+    g.gain.value = gain;
+    s.connect(g).connect(this.out);
+    s.start(c.currentTime + delay);
+    this.pl = [s];
+  }
+  stopPops() {
+    for (const s of this.pl || []) { try { s.stop(); } catch {} }
+    this.pl = [];
+  }
   hush() { const t = this.c.currentTime; this.v?.g.gain.setTargetAtTime(0, t, .06); for (const q of this.rv) q.s.g.gain.setTargetAtTime(0, t, .06); }
+  hushMine() { const t = this.c.currentTime; this.v?.g.gain.setTargetAtTime(0, t, .06); }
   run(car, dt, near = 1) {
     const V = this.v, t = this.c.currentTime; if (!V) return; if (car.engOff) { V.g.gain.setTargetAtTime(0, t, .04); return; } const E = V.E, T = TYPES[V.kind], rev = Math.max(.05, car.rev), rpm = rev * E.red; this.on += ((car.load || 0) - this.on) * Math.min(1, dt * 14); const on = this.on;
     if (V.packV2) {
@@ -237,25 +274,24 @@ export class Motor {
       }
       blendBank(V.on, onW);
       blendBank(V.off, offW);
-      // Forza-style transitions: clean live torque-cut dip + crackle pop on shift/lift-off (no overlapping full-engine oneshots)
+      // Forza-style overrun: pops only kick in a beat after lifting off from high RPM at speed (no gearshift pop/knock)
       const cd = (k, wait) => { const last = this[k] || 0; if (t > last) { this[k] = t + wait; return true; } return false; };
+      const pops = pk?.pops || [];
+      this._armHold = thr > .6 && rev > .55 ? (this._armHold || 0) + dt : thr > .3 ? (this._armHold || 0) : 0;
+      if (thr > .3) this.stopPops();
       if (pk && !starting) {
         const gNow = car.gear | 0;
         if (this._lastGear !== undefined && gNow !== this._lastGear) {
-          if (gNow > this._lastGear && cd('_cdSh', .32)) {
-            this._shiftCut = t + .09;
-            if (pk.pops.length && rev > .55 && Math.random() < .65) {
-              const p = pk.pops[Math.floor(Math.random() * pk.pops.length)];
-              this.playOne(p, .42 + Math.random() * .18);
-            }
-          } else if (gNow < this._lastGear && sp > 2.0 && cd('_cdDn', .42)) {
-            this._shiftCut = t + .05;
-          }
+          if (gNow > this._lastGear && cd('_cdSh', .32)) this._shiftCut = t + .08;
         }
         this._lastGear = gNow;
-        if (pk.pops.length && this.was > .55 && on < .28 && rev > .42 && cd('_cdPop', .85)) {
-          const p = pk.pops[Math.floor(Math.random() * pk.pops.length)];
-          this.playOne(p, .5 + Math.random() * .2);
+        if (pops.length && this._armHold > .35 && thr < .12) {
+          this._armHold = 0;
+          if (rev > .60 && sp > 2.5 && cd('_cdPop', 1.1) && Math.random() < .8) {
+            const delay = .12 + Math.random() * .12; // hot-exhaust overrun beat after lift-off
+            const pick = rev > .78 && pops[1] ? pops[1] : pops[0]; // big burble at high RPM, crisp pop mid-high
+            this.burst([pick], .72 + Math.random() * .16, delay);
+          }
         }
       }
       this.prevSp = sp;
@@ -324,5 +360,5 @@ export class Motor {
     V.f.frequency.setTargetAtTime((V.kind === 'ev' ? 2200 : 900) + 6200 * on * rev + 1800 * rev + (car.boosting ? 1500 : 0), t, .04); V.g.gain.setTargetAtTime(T.gain * near * (.085 + .150 * rev + .165 * on * (.4 + .6 * rev)) * (car.boosting ? 1.2 : 1), t, .03);
     if (T.pops && this.was > .7 && on < .45 && rev > .55 && t > (this.pt || 0)) { this.pt = t + .8; const n = Math.round(T.pops * (1 + Math.random() * 4)); let a = t + .05; for (let k = 0; k < n; k++) { a += .035 + Math.random() * .11; this.pop?.(a, .05 + Math.random() * .07); } } this.was = Math.max(this.was * (1 - dt * 3), on);
   }
-  others(me, dt) { const t = this.c.currentTime; for (const q of this.rv) { const v = q.r, d = [v.p[0] - me.p[0], v.p[2] - me.p[2]], D = Math.hypot(...d) || 1, s = (-d[0] * me.fw[2] + d[1] * me.fw[0]) / D, cl = ((v.v[0] - me.v[0]) * d[0] + (v.v[2] - me.v[2]) * d[1]) / D; q.revS += (Math.max(.15, v.rev || .15) - q.revS) * Math.min(1, dt * 8); const rate = q.isMcq ? Math.min(1.45, Math.max(.55, (900 + (q.revS - .15) * 7800) / q.rpm)) : Math.max(.35, q.revS * q.e.red / q.rpm); q.p.pan.setTargetAtTime(Math.max(-.85, Math.min(.85, s * Math.min(1, D / 1.5))), t, .08); q.s.g.gain.setTargetAtTime((q.e.ev ? .05 : q.isMcq ? .22 : .12) / (1 + D * D * .08) * (D > 32 ? 0 : 1), t, .08); q.s.s.playbackRate.setTargetAtTime(rate * Math.max(.85, Math.min(1.15, 1 - cl * .005)), t, .08); q.q.frequency.setTargetAtTime((q.isMcq ? 1400 : 700) + 3200 / (1 + D * .22), t, .1); } }
+  others(me, dt) { const t = this.c.currentTime; for (const q of this.rv) { const v = q.r, d = [v.p[0] - me.p[0], v.p[2] - me.p[2]], D = Math.hypot(...d) || 1, s = (-d[0] * me.fw[2] + d[1] * me.fw[0]) / D, cl = ((v.v[0] - me.v[0]) * d[0] + (v.v[2] - me.v[2]) * d[1]) / D; q.revS += (Math.max(.15, v.rev || .15) - q.revS) * Math.min(1, dt * 8); const rate = q.isMcq ? Math.min(1.45, Math.max(.55, (900 + (q.revS - .15) * 7800) / q.rpm)) : Math.max(.35, q.revS * q.e.red / q.rpm); q.p.pan.setTargetAtTime(Math.max(-.85, Math.min(.85, s * Math.min(1, D / 1.5))), t, .08); q.s.g.gain.setTargetAtTime((q.e.ev ? .18 : q.isMcq ? .55 : .40) / (1 + D * D * .025) * (D > 38 ? 0 : 1), t, .08); q.s.s.playbackRate.setTargetAtTime(rate * Math.max(.85, Math.min(1.15, 1 - cl * .005)), t, .08); q.q.frequency.setTargetAtTime((q.isMcq ? 1800 : 1100) + 4800 / (1 + D * .16), t, .1); } }
 }
